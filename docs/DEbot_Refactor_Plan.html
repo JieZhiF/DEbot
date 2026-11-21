@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DEbot (D3bot × Zombie Survival) 深度审计、重构规划与融合架构评估报告</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --bg-elev: #11182c;
+    --bg-card: #161f38;
+    --bg-code: #0d1324;
+    --border: #253256;
+    --text: #e6ecf8;
+    --text-muted: #93a4c8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --p0: #f43f5e;
+    --p0-bg: rgba(244, 63, 94, 0.14);
+    --p1: #f59e0b;
+    --p1-bg: rgba(245, 158, 11, 0.14);
+    --p2: #38bdf8;
+    --p2-bg: rgba(56, 189, 248, 0.14);
+    --ok: #10b981;
+    --ok-bg: rgba(16, 185, 129, 0.14);
+    --sec: #c084fc;
+    --sec-bg: rgba(192, 132, 252, 0.14);
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    --radius: 12px;
+  }
+  [data-theme="light"] {
+    --bg: #f4f7fb;
+    --bg-elev: #ffffff;
+    --bg-card: #ffffff;
+    --bg-code: #eef2f9;
+    --border: #d5dfef;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --accent: #0284c7;
+    --accent-2: #4f46e5;
+    --p0-bg: rgba(244, 63, 94, 0.10);
+    --p1-bg: rgba(245, 158, 11, 0.12);
+    --p2-bg: rgba(2, 132, 199, 0.10);
+    --ok-bg: rgba(16, 185, 129, 0.12);
+    --sec-bg: rgba(147, 51, 234, 0.10);
+    --shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.65;
+  }
+  code, pre {
+    font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+    font-size: 0.86em;
+  }
+  code {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: var(--accent);
+  }
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    overflow-x: auto;
+    line-height: 1.5;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 268px 1fr;
+    min-height: 100vh;
+  }
+  aside.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--bg-elev);
+    border-right: 1px solid var(--border);
+    padding: 22px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .brand {
+    padding: 12px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(56,189,248,0.16), rgba(129,140,248,0.16));
+    border: 1px solid var(--border);
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    letter-spacing: 0.3px;
+  }
+  .brand p {
+    margin: 4px 0 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+  }
+  .nav-group-title {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    margin: 8px 8px 4px;
+    font-weight: 700;
+  }
+  .nav-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 0.88rem;
+    transition: background 0.15s, color 0.15s;
+  }
+  .nav-link:hover, .nav-link.active {
+    background: rgba(56, 189, 248, 0.14);
+    color: var(--accent);
+  }
+  .nav-pill {
+    font-size: 0.72rem;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .theme-btn {
+    margin-top: auto;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  .theme-btn:hover { border-color: var(--accent); }
+
+  main.content {
+    padding: 28px 36px 80px;
+    max-width: 1380px;
+    width: 100%;
+    margin: 0 auto;
+  }
+  header.hero {
+    background: linear-gradient(135deg, rgba(56,189,248,0.12), rgba(129,140,248,0.12) 55%, rgba(244,63,94,0.08));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px 30px;
+    margin-bottom: 26px;
+    box-shadow: var(--shadow);
+  }
+  header.hero h2 {
+    margin: 0 0 8px;
+    font-size: 1.8rem;
+    line-height: 1.25;
+  }
+  header.hero .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+    font-size: 0.84rem;
+    color: var(--text-muted);
+  }
+  .meta span {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 99px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+  .kpi {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    box-shadow: var(--shadow);
+  }
+  .kpi .label { font-size: 0.8rem; color: var(--text-muted); }
+  .kpi .val { font-size: 1.75rem; font-weight: 800; margin: 4px 0; }
+  .kpi .sub { font-size: 0.78rem; color: var(--text-muted); }
+  .kpi.p0 .val { color: var(--p0); }
+  .kpi.p1 .val { color: var(--p1); }
+  .kpi.sec .val { color: var(--sec); }
+  .kpi.ok .val { color: var(--ok); }
+  .kpi.accent .val { color: var(--accent); }
+
+  section.block {
+    margin-bottom: 36px;
+    scroll-margin-top: 20px;
+  }
+  .sec-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .sec-header h3 {
+    margin: 0;
+    font-size: 1.35rem;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-num {
+    font-size: 0.78rem;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: rgba(56,189,248,0.16);
+    color: var(--accent);
+    border: 1px solid rgba(56,189,248,0.35);
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card h4 { margin: 0 0 10px; font-size: 1.05rem; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+
+  .badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    vertical-align: middle;
+  }
+  .b-p0 { background: var(--p0-bg); color: var(--p0); border-color: rgba(244,63,94,0.35); }
+  .b-p1 { background: var(--p1-bg); color: var(--p1); border-color: rgba(245,158,11,0.35); }
+  .b-p2 { background: var(--p2-bg); color: var(--p2); border-color: rgba(56,189,248,0.35); }
+  .b-ok { background: var(--ok-bg); color: var(--ok); border-color: rgba(16,185,129,0.35); }
+  .b-sec { background: var(--sec-bg); color: var(--sec); border-color: rgba(192,132,252,0.35); }
+
+  .callout {
+    border-left: 4px solid var(--accent);
+    background: rgba(56,189,248,0.08);
+    padding: 14px 16px;
+    border-radius: 0 10px 10px 0;
+    margin: 12px 0;
+  }
+  .callout.warn { border-left-color: var(--p1); background: var(--p1-bg); }
+  .callout.danger { border-left-color: var(--p0); background: var(--p0-bg); }
+  .callout.success { border-left-color: var(--ok); background: var(--ok-bg); }
+
+  /* Interactive Filter Controls */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+  .filter-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.82rem;
+    font-weight: 600;
+    transition: all 0.15s;
+  }
+  .filter-btn:hover { border-color: var(--accent); }
+  .filter-btn.active {
+    background: var(--accent);
+    color: #08101e;
+    border-color: var(--accent);
+  }
+  .search-box {
+    margin-left: auto;
+    min-width: 240px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-size: 0.85rem;
+  }
+  .issue-list {
+    display: grid;
+    gap: 10px;
+  }
+  .issue-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    transition: border-color 0.15s;
+  }
+  .issue-item:hover { border-color: var(--accent); }
+  .issue-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .issue-title { font-weight: 700; font-size: 0.96rem; }
+  .issue-loc { font-size: 0.8rem; color: var(--text-muted); margin-left: auto; }
+  .issue-body { font-size: 0.88rem; color: var(--text-muted); margin: 4px 0 0; }
+  .issue-fix { font-size: 0.85rem; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); color: var(--ok); }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.87rem;
+    margin: 10px 0;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: var(--bg-elev);
+    color: var(--text-muted);
+    font-weight: 700;
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  tr:hover td { background: rgba(56, 189, 248, 0.04); }
+
+  /* Tabs */
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .tab-btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.88rem;
+  }
+  .tab-btn.active {
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    border-color: transparent;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .svg-wrap {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+
+  .phase-card {
+    border-left: 4px solid var(--accent-2);
+    background: var(--bg-card);
+    border-top: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0 12px 12px 0;
+    padding: 16px 20px;
+    margin-bottom: 14px;
+  }
+  .phase-card h4 { margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  ul.compact { margin: 6px 0; padding-left: 20px; }
+  ul.compact li { margin-bottom: 5px; }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    aside.sidebar { position: relative; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+    main.content { padding: 18px 16px 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>DEbot 重构与融合规划</h1>
+      <p>D3bot (#152) × Zombie Survival CN</p>
+    </div>
+
+    <div class="nav-group-title">总览与基线</div>
+    <a class="nav-link" href="#sec-overview">0. 现状盘点与核心结论 <span class="nav-pill">基线</span></a>
+    <a class="nav-link" href="#sec-audit">1. 全量问题审计看板 <span class="nav-pill" id="nav-issue-count">36</span></a>
+
+    <div class="nav-group-title">可改进与重构方向</div>
+    <a class="nav-link" href="#sec-improvements">2. 六大改进与彻底重构蓝图 <span class="nav-pill">重构</span></a>
+    <a class="nav-link" href="#sec-arch-diagram">3. 架构演进对比图 <span class="nav-pill">SVG</span></a>
+    <a class="nav-link" href="#sec-fusion">4. ZS × D3bot 单插件融合评估 <span class="nav-pill">3 方案</span></a>
+
+    <div class="nav-group-title">实施与调度</div>
+    <a class="nav-link" href="#sec-roadmap">5. 分阶段实施路线图 <span class="nav-pill">P0-P4</span></a>
+    <a class="nav-link" href="#sec-agents">6. 多智能体指挥与模型编排 <span class="nav-pill">执行</span></a>
+    <a class="nav-link" href="#sec-decisions">7. 实施前待确认决策 <span class="nav-pill">确认</span></a>
+
+    <button class="theme-btn" id="themeToggle" type="button">切换 浅色 / 深色 主题</button>
+  </aside>
+
+  <main class="content">
+    <header class="hero">
+      <h2>DEbot (D3bot + #152) 深度代码审计、彻底重构蓝图与 ZS 单插件融合评估</h2>
+      <p style="margin:0;color:var(--text-muted);">
+        基于对本地 <code>addons/d3bot</code>（14,042 行全量代码）、<code>addons/zombie_survival_change</code>（1,860 个 Lua 文件、81 个僵尸职业与 SPEC 规范）、<code>extrazombie</code>、<code>zs_evilknight</code>、<code>ulx_zs_bundle</code> 及 <code>zz_ai_testharness</code> 的静态与架构交叉审计生成。
+      </p>
+      <div class="meta">
+        <span>上游源：Dadido3/D3bot + Discussion #152</span>
+        <span>目标 Fork：JieZhiF/DEbot (当前为原版空改)</span>
+        <span>ZS 路径：addons/zombie_survival_change</span>
+        <span>审计日期：2026-11-21</span>
+      </div>
+    </header>
+
+    <!-- KPI SUMMARY -->
+    <div class="kpi-grid">
+      <div class="kpi p0">
+        <div class="label">P0 致命 Bug / 跨插件失效</div>
+        <div class="val">18 项</div>
+        <div class="sub">含崩溃、双倍波次锁职业、UID错配、死锁</div>
+      </div>
+      <div class="kpi p1">
+        <div class="label">P1 性能雪崩瓶颈</div>
+        <div class="val">9 项</div>
+        <div class="sub">单帧数百次同步 A* + ents.GetAll() 扫描</div>
+      </div>
+      <div class="kpi sec">
+        <div class="label">安全 / 权限 / 稳定性隐患</div>
+        <div class="val">6 项</div>
+        <div class="sub">任意删实体、重连绕冷却、ULX钩子覆盖</div>
+      </div>
+      <div class="kpi accent">
+        <div class="label">ZS 已注册僵尸职业</div>
+        <div class="val">81 个</div>
+        <div class="sub">当前 D3bot 硬编码仅覆盖 ~10 个且4个拼错</div>
+      </div>
+      <div class="kpi ok">
+        <div class="label">推荐架构方向</div>
+        <div class="val">方案 C / B</div>
+        <div class="sub">彻底模块化重构 + 可融合单插件部署</div>
+      </div>
+    </div>
+
+    <!-- SECTION 0 -->
+    <section class="block" id="sec-overview">
+      <div class="sec-header">
+        <h3><span class="sec-num">00</span> 现状基线盘点与关键前提</h3>
+      </div>
+
+      <div class="callout danger">
+        <strong>关键仓库状态提醒：</strong>
+        你新创建的 <code>https://github.com/JieZhiF/DEbot</code> 是<strong>原版 D3bot（未做任何修改）</strong>；但本地运行目录 <code>/home/viola/serverfiles/garrysmod/addons/d3bot</code> 目前<strong>不是 Git 仓库</strong>，且已经包含了 Discussion #152（3,279 行爬行者 AI + 1,612 行 ZS 工具）以及多项本地改动（Live/Draft 导航网格、二叉堆、链路黑名单、`BlockEntity`、`sv_benchmark.lua`、中文名拼音头像、扩展 ULX 指令）。同时 <code>addons/zombie_survival_change</code> <strong>本身是一个 894 MB 的独立 Git 仓库</strong>（21,256 文件，当前工作区有 175 个已修改和 38 个未跟踪文件，远端指向 <code>JieZhiF/zombie_survival_chinese</code> 与 <code>zs_chnese_private</code>）。
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>本地插件生态关系图谱</h4>
+          <table>
+            <thead>
+              <tr><th>插件目录</th><th>规模</th><th>关键特征与耦合</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>addons/d3bot</code></td>
+                <td>712 KB<br/>55 文件 / 14,042 行</td>
+                <td>原版 D3bot + #152 补丁 + 本地优化；核心痛点集中在 <code>undead_fleshcreeper.lua</code>(3,279行)、<code>sv_zs_utilities.lua</code>(1,612行)、<code>undead_fallback.lua</code>(1,266行)。</td>
+              </tr>
+              <tr>
+                <td><code>addons/zombie_survival_change</code></td>
+                <td>894 MB<br/>1,860 Lua 文件</td>
+                <td>以插件形式挂载 <code>gamemodes/zombiesurvival/</code>；已有严格 <code>SPEC.md</code>、<code>loader.lua</code>、<code>NET_MSG</code>、<code>zz_ai_testharness</code>；<strong>已硬依赖</strong> <code>D3bot.GetBots()</code> 与 <code>botavatar</code> 拼音名。</td>
+              </tr>
+              <tr>
+                <td><code>addons/extrazombie</code></td>
+                <td>5.5 MB</td>
+                <td>额外注入 6 个职业：<code>Tank</code>、<code>Undertaker</code>、<code>disguisezombie</code>、<code>Painful Skeletons</code>、<code>Zombine</code>、<code>Plague Roshan</code>。</td>
+              </tr>
+              <tr>
+                <td><code>addons/zs_evilknight</code></td>
+                <td>44 KB / 4 Lua</td>
+                <td><strong>严重重复冲突！</strong>内含与 <code>extrazombie</code> 逐字节重复的 <code>plagueroshan.lua</code> 及 3 把与 ZS 主包同名但版本分歧的武器文件。</td>
+              </tr>
+              <tr>
+                <td><code>addons/ulx_zs_bundle</code></td>
+                <td>972 KB / 71 文件</td>
+                <td>引用 <code>D3bot.Names</code>、<code>pl.D3bot_BabyBot</code>（命名与 D3bot 内部 <code>IsBabyBot</code> 不一致！）以及 <code>botmod -333</code>。</td>
+              </tr>
+              <tr>
+                <td><code>data/d3bot/navmesh/map/</code></td>
+                <td>1,164 文件</td>
+                <td>存量地图导航资产丰富（SourceNav <code>.nav</code> 仅 2 个），但混杂大量 Windows 复制残留的 <code>:Zone.Identifier</code> 垃圾文件。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h4>为什么必须“先止血、再重构”而不是零敲碎打？</h4>
+          <ul class="compact">
+            <li><strong>跨插件语义已经漂移失效：</strong>ZS 已升级为 <code>SteamID64()</code> 键、预乘波次解锁、倒地（Downed）系统、81 职业、<code>prop_resupplybox</code>、<code>ZombieConstruction</code>；而 D3bot + #152 仍按旧版 NoxiousNet ZS 逻辑硬编码 <code>UniqueID()</code>、二次乘波次、4 个错误职业名与未打补丁的 <code>weapon_zs_fleshcreeper</code>。</li>
+            <li><strong>#152 补丁引入严重架构债务与单帧卡顿：</strong>爬行者 AI 虽名为“协程驱动”，但在 <code>FindBuildPosition</code> 中从未 yield，单次执行触发数百次同步 A* + <code>ents.GetAll()</code>；<code>SelectSmartSpawn</code> 每次僵尸重生执行 <code>O(S × H)</code> 同步 A*，在多人波次刷新时直接拖死服务端主线程。</li>
+            <li><strong>两套并行导航代码持续撕裂：</strong>几乎所有文件都在尾部用 <code>if not D3bot.UsingSourceNav then return end</code> 复制重写方法，#152 新增函数完全没适配 SourceNav，一开 SourceNav 即崩溃。</li>
+            <li><strong>ZS 自身已存在僵尸 Bot 遗留代码：</strong><code>gamemode/zsbots/init.lua</code> 仍在每次启动时无条件加载，注册了多余的 <code>zsbotnb</code>、<code>PlayerDisconnect</code> 钩子与 <code>createnavmesh</code> 命令。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: INTERACTIVE AUDIT EXPLORER -->
+    <section class="block" id="sec-audit">
+      <div class="sec-header">
+        <h3><span class="sec-num">01</span> 全量问题审计看板（可按优先级 / 模块筛选与搜索）</h3>
+        <span style="font-size:0.84rem;color:var(--text-muted);" id="issueCounter">显示全部条目</span>
+      </div>
+
+      <div class="toolbar">
+        <button class="filter-btn active" data-filter-type="sev" data-val="ALL">全部级别</button>
+        <button class="filter-btn" data-filter-type="sev" data-val="P0">P0 致命/失效</button>
+        <button class="filter-btn" data-filter-type="sev" data-val="P1">P1 性能/安全/高危</button>
+        <button class="filter-btn" data-filter-type="sev" data-val="P2">P2 中危/架构债</button>
+        <span style="width:1px;height:22px;background:var(--border);margin:0 4px;"></span>
+        <button class="filter-btn active" data-filter-type="cat" data-val="ALL">全部模块</button>
+        <button class="filter-btn" data-filter-type="cat" data-val="ZS_SYNC">ZS 跨插件耦合</button>
+        <button class="filter-btn" data-filter-type="cat" data-val="AI">AI / 爬行者</button>
+        <button class="filter-btn" data-filter-type="cat" data-val="NAV">导航 / 寻路</button>
+        <button class="filter-btn" data-filter-type="cat" data-val="PERF">性能瓶颈</button>
+        <button class="filter-btn" data-filter-type="cat" data-val="SEC">安全 / UI / ULX</button>
+        <input class="search-box" id="issueSearch" type="search" placeholder="搜索文件名、函数名、关键词..." />
+      </div>
+
+      <div class="issue-list" id="issueList"></div>
+    </section>
+
+    <!-- SECTION 2: 6 MAJOR IMPROVEMENTS & COMPLETE REFACTOR -->
+    <section class="block" id="sec-improvements">
+      <div class="sec-header">
+        <h3><span class="sec-num">02</span> 六大可改进方面与“彻底重构”蓝图</h3>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>1. 导航与寻路引擎彻底重构（<code>nav/</code> 模块）</h4>
+          <ul class="compact">
+            <li><strong>统一图抽象接口 <code>INavGraph</code>：</strong>彻底消灭散布在 7 个文件的 <code>if D3bot.UsingSourceNav</code> 分支和文件末尾重复覆写，D3botNav 与 SourceNav 各自实现统一适配器（<code>GetPos</code>、<code>GetNeighbors</code>、<code>GetLinkParams</code>、<code>GetNearest</code>、<code>IsBlocked</code>）。</li>
+            <li><strong>2D/3D 空间哈希网格索引：</strong>在 <code>NavMesh</code> 上维护 <code>256×256</code> 空间桶，同时将 <code>node.Pos</code> 缓存为纯 Lua 数字 <code>PosX/PosY/PosZ</code>（避开 LuaJIT 下 C-userdata <code>Unpack()</code> 退化），<code>GetNearestNodeOrNil</code> 耗时降低 <strong>10×–50×</strong>。</li>
+            <li><strong>真·可降键二叉堆（Indexed Binary Min-Heap）：</strong>为 <code>SortedQueue</code> 增加 <code>IndexByItem</code> 映射与 <code>DecreaseKey(item)</code>，彻底修复 A* 松弛破坏堆序的根本 Bug；路径回溯改为尾插 + <code>O(L)</code> 原地翻转。</li>
+            <li><strong>反向多源 Dijkstra 距离场（Flow Field / Distance Field）：</strong>每 1.5–2 秒从所有存活人类 &amp; 未腐化印记反向扩散一次，所有出生点/巢穴/候选建巢点到人类的真实寻路距离变为 <strong><code>O(1)</code> 查表</strong>，彻底消灭 <code>SelectSmartSpawn</code> 和 <code>FindBuildPosition</code> 的数百次同步 A*！</li>
+            <li><strong>真·Live/Draft 隔离 + 增量 Delta 同步：</strong>进入编辑模式时深拷贝快照，保存/发布时原子切换；编辑点击仅通过增量 Delta 协议同步改动节点，告别单次点击全图 LZMA 压缩广播。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>2. 时间片协程调度与零卡顿预算器（<code>scheduler/</code>）</h4>
+          <ul class="compact">
+            <li><strong>统一时间预算协程调度器：</strong>替换未被使用的 <code>sh_async.lua</code>，提供 <code>DEbot.Scheduler</code>，限制每 Tick 总 AI 计算预算（例如 <code>1.5 ms/tick</code>）。</li>
+            <li><strong>可中断/分帧重计算任务：</strong>将重负载操作——A* 批量寻路、爬行者建巢点评分、伏击藏身点搜索、SourceNav 转换——全部拆分为带 <code>yield</code> 检查点的异步任务，保证 32 人满服波次切换时服务端帧时间平稳无尖峰。</li>
+            <li><strong>事件驱动世界缓存（World Cache）：</strong>订阅 ZS 钩子 <code>OnNailCreated</code>、<code>OnNailDestroyed</code>、<code>PropBroken</code>、<code>NestDestroyed</code>、<code>OnSigilCorrupted</code>、<code>WaveStateChanged</code> 维护防线/巢穴/印记/毒气/部署物索引表，<strong>全代码库清零 <code>ents.GetAll()</code> 轮询</strong>。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>3. AI 决策架构彻底重构（从 3,279 行巨石到分层架构）</h4>
+          <ul class="compact">
+            <li><strong>四层解耦设计：</strong>
+              <ol style="margin:4px 0;padding-left:18px;">
+                <li><em>战术导演黑板（Director Blackboard）</em>：全局管理防线聚集点、破防集火、巢穴数量与覆盖评估、伏击时机、Boss 协同，取代分散在各 Bot 中的重复全局扫描。</li>
+                <li><em>决策层（Utility / Clean FSM + Coroutine）</em>：每个职业/角色只写高层目标选择与状态流转，<code>undead_fleshcreeper</code> 可从 3,279 行精简重构至 <strong>~500 行高内聚模块</strong>。</li>
+                <li><em>运动与脱困层（Unified Locomotion）</em>：合并 <code>Walk</code> 与 <code>WalkAttackAuto</code>，统一门/梯子/攀爬/飞扑/防线卡住/避开巢穴与家具的单一脱困状态机。</li>
+                <li><em>输入执行层（Cmd Actuator）</em>：统一平滑瞄准、预测提前量、武器动作触发。</li>
+              </ol>
+            </li>
+            <li><strong>属性/能力驱动的职业注册表（适配全部 81 职业）：</strong>动态读取 <code>GAMEMODE.ZombieClasses</code> 与 <code>weapons.GetStored</code>（速度、对 prop 伤害、<code>PounceVelocity</code>、<code>GetClimbing</code>、远程弹幕、<code>Boss</code>/<code>MiniBoss</code> 标签），外加可插拔的轻量技能模块（<code>ability_pounce</code>、<code>ability_climb</code>、<code>ability_projectile</code>、<code>ability_shade_throw</code>、<code>ability_grapple</code>、<code>ability_minion_throw</code>、<code>ability_zombine_nade</code>、<code>ability_disguise</code>、<code>ability_creeper_nest</code>），完美覆盖 <code>Tank</code>、<code>Undertaker</code>、<code>Death</code>、<code>Titan3</code>、<code>Iron Armor</code>、<code>disguisezombie</code> 等全部自定义职业与 Boss！</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>4. ZS 特色玩法深度适配（真正“懂玩法”的 AI）</h4>
+          <ul class="compact">
+            <li><strong>PvE 倒地系统（<code>ZSDowned</code>）感知：</strong>
+              僵尸 Bot 识别倒地人类（不再因为 <code>Alive()==false</code> 完全无视），能选择补刀/守尸或优先攻击前来施救的人类；幸存者 Bot 修复倒地死锁，并能主动前往按住 <code>E</code> 救援倒地队友。</li>
+            <li><strong>防线与部署物优先级：</strong>
+              接入 ZS 原生 <code>ent:IsBarricadeProp()</code>、<code>ent:GetBarricadeHealth()</code>、<code>ent:NumLivingNails()</code>，智能集火低血量防线板与高威胁部署物（炮塔、电塔 <code>prop_zapper*</code>、补给箱 <code>prop_resupplybox</code>、修理/医疗力场、力场发生器 <code>prop_ffemitter</code>）。</li>
+            <li><strong>印记与逃生阶段（Sigils &amp; Escape）：</strong>
+              直接调用 <code>GAMEMODE:GetUncorruptedSigils()</code> / <code>GetEscapeStage()</code> / <code>IsEscapeDoorOpen()</code>，逃生阶段幸存者 Bot 护送撤离、僵尸 Bot 拦截撤离门。</li>
+            <li><strong>变异商店（BTokens）与冰冻状态感知：</strong>
+              检测 <code>pl:IsFrozenFull()</code> 避免冰冻期误判卡死；可选让高级僵尸 Bot 消耗 BTokens 购买强化，增强后期波次压迫感。</li>
+            <li><strong>幸存者 Bot 生产化（可选 Phase）：</strong>
+              适配 <code>ammoexpand</code> 弹药系统、全武器基类 DPS 评分、后退边打边撤、防线相位穿行、弹药补给与倒地救援，将目前“半成品关闭状态”升级为可用队友 AI。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>5. 编辑器 UI、ULX 运维与安全加固</h4>
+          <ul class="compact">
+            <li><strong>权限与安全补漏：</strong><code>Remove/ConfirmRemove</code> 禁止删除 <code>worldspawn</code>/玩家/地图原生实体；<code>SpawnProp</code> 校验 <code>util.IsValidModel</code> + 白名单 + 限流 + 转义持久化分隔符；<code>!human</code> 冷却改为 <code>SteamID64()</code> 键存储防重连绕过。</li>
+            <li><strong>ULX 规范化与控制台安全：</strong>所有 18 个管理命令补全 <code>IsValid(caller)</code> 保护；使用 <code>ulx d3bot ...</code> 规范命名；修复 <code>ulxSlotsDisconnect</code> 直接覆盖 ULX 保留槽钩子的严重事故。</li>
+            <li><strong>客户端渲染 10× 提速：</strong><code>2_mapnavmeshui_cl.lua</code> 移除每帧 <code>ShouldDraw</code> 射线与 <code>azlib.From</code> 5 级管线，改用帧缓冲可见表 + 复用临时 Vector；补齐 VGUI 网格编辑面板（接入 ZS <code>BetterScreenScale()</code>）并修复链路标签与预览 Bug。</li>
+            <li><strong>清理冗余与命名污染：</strong>消灭全局 <code>FindHandler</code>、<code>GetPlayerByName</code>、<code>ClDebugOverlay</code>、<code>CNavArea</code> 无前缀方法与匿名钩子 ID，支持完整 Lua 热重载（Autorefresh）。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>6. 工程规范、LuaJIT 合规与自动化测试体系</h4>
+          <ul class="compact">
+            <li><strong>对齐 ZS <code>SPEC.md</code> 工程标准：</strong>消灭所有 GLua 专有语法（如 <code>undead_fleshcreeper.lua:687,691</code> 的 <code>continue</code>、<code>!=</code>、<code>&&</code> 等），全文件通过 <code>luajit -bl</code> 零告警编译校验。</li>
+            <li><strong>统一网络字符串注册：</strong>所有网络消息归入注册表（融合后直接接入 <code>NET_MSG</code>），告别 <code>SendLua</code> 255 字节截断 hack。</li>
+            <li><strong>接入 <code>zz_ai_testharness</code> L2 自动化测试：</strong>新增 Bot 测试用例集（验证 81 职业 Handler 匹配、波次解锁、A* 堆正确性、Flow Field、Live/Draft 隔离、倒地不死锁、爬行者建巢 <code>OwnerUID</code> 一致性）。</li>
+            <li><strong>性能回归基准门禁：</strong>保留并升级 <code>sv_benchmark.lua</code> 为协程分帧基准，在每次核心改动后输出对比报告，确保重构后寻路与 AI Think CPU 占比显著下降。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: ARCHITECTURE SVG DIAGRAM -->
+    <section class="block" id="sec-arch-diagram">
+      <div class="sec-header">
+        <h3><span class="sec-num">03</span> 架构演进对比（现状耦合 vs 重构后分层架构）</h3>
+      </div>
+
+      <div class="svg-wrap">
+        <svg viewBox="0 0 1120 440" width="100%" height="auto" xmlns="http://www.w3.org/2000/svg" style="font-family:sans-serif;">
+          <defs>
+            <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e"/>
+            </marker>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#10b981"/>
+            </marker>
+          </defs>
+
+          <!-- LEFT: CURRENT -->
+          <rect x="12" y="12" width="516" height="416" rx="12" fill="#161f38" stroke="#f43f5e" stroke-opacity="0.45" stroke-width="1.5"/>
+          <text x="28" y="38" fill="#f43f5e" font-size="15" font-weight="700">现状架构：双插件紧耦合 + 单帧阻塞 + 逻辑重复</text>
+
+          <rect x="28" y="56" width="225" height="90" rx="8" fill="#1f2947" stroke="#f59e0b"/>
+          <text x="40" y="78" fill="#e6ecf8" font-size="13" font-weight="700">addons/d3bot (autorun 早加载)</text>
+          <text x="40" y="98" fill="#93a4c8" font-size="11">• handle.lua 缓存覆盖 + Think 强拉重生</text>
+          <text x="40" y="114" fill="#93a4c8" font-size="11">• supervisor.lua UniqueID 写 PreviouslyDied</text>
+          <text x="40" y="130" fill="#93a4c8" font-size="11">• 7处双写 SourceNav / D3botNav</text>
+
+          <rect x="275" y="56" width="236" height="90" rx="8" fill="#1f2947" stroke="#38bdf8"/>
+          <text x="287" y="78" fill="#e6ecf8" font-size="13" font-weight="700">addons/zombie_survival_change</text>
+          <text x="287" y="98" fill="#93a4c8" font-size="11">• init.lua 无保护调用 D3bot.GetBots()</text>
+          <text x="287" y="114" fill="#93a4c8" font-size="11">• SteamID64 键 / 81 职业 / Downed系统</text>
+          <text x="287" y="130" fill="#93a4c8" font-size="11">• 遗留 zsbots/init.lua 仍在加载</text>
+
+          <line x1="253" y1="88" x2="275" y2="88" stroke="#f43f5e" stroke-width="2" marker-end="url(#arr-red)" marker-start="url(#arr-red)"/>
+          <text x="242" y="164" fill="#f43f5e" font-size="10.5" text-anchor="middle">字段/契约漂移（UniqueID vs SteamID64 / 职业名错配）</text>
+
+          <rect x="28" y="178" width="483" height="106" rx="8" fill="#241a2b" stroke="#f43f5e" stroke-dasharray="5,3"/>
+          <text x="40" y="200" fill="#fda4af" font-size="13" font-weight="700">AI 巨石层（主线程同步卡顿热点）</text>
+          <text x="40" y="220" fill="#e6ecf8" font-size="11">• undead_fleshcreeper.lua (3,279行)：无 yield 协程 + FindBuildPosition 百次 A* + ents.GetAll()</text>
+          <text x="40" y="238" fill="#e6ecf8" font-size="11">• sv_zs_utilities.lua (1,612行)：SelectSmartSpawn 每重生 O(S×H) 同步 A* + 双倍波次乘法</text>
+          <text x="40" y="256" fill="#e6ecf8" font-size="11">• undead_fallback.lua (1,266行)：硬编码职业 if/else + 10s 集体寻藏身点 + 反转 filter 失效</text>
+          <text x="40" y="274" fill="#e6ecf8" font-size="11">• basics.lua：Walk 与 WalkAttackAuto 200行复制粘贴 + 4处重复脱困逻辑</text>
+
+          <rect x="28" y="302" width="230" height="108" rx="8" fill="#1f2947" stroke="#64748b"/>
+          <text x="40" y="324" fill="#e6ecf8" font-size="12.5" font-weight="700">导航 &amp; 寻路层缺陷</text>
+          <text x="40" y="344" fill="#93a4c8" font-size="11">• Live/Draft 启动共享同表</text>
+          <text x="40" y="360" fill="#93a4c8" font-size="11">• SortedQueue 缺 DecreaseKey</text>
+          <text x="40" y="376" fill="#93a4c8" font-size="11">• GetNearest O(N) 无空间索引</text>
+          <text x="40" y="392" fill="#93a4c8" font-size="11">• NewNode ID 冲突覆盖旧节点</text>
+
+          <rect x="275" y="302" width="236" height="108" rx="8" fill="#1f2947" stroke="#c084fc"/>
+          <text x="287" y="324" fill="#e6ecf8" font-size="12.5" font-weight="700">周边外挂 &amp; 安全债</text>
+          <text x="287" y="344" fill="#93a4c8" font-size="11">• ulxSlotsDisconnect 覆盖人类槽位</text>
+          <text x="287" y="360" fill="#93a4c8" font-size="11">• Remove/SpawnProp 无实体/模型校验</text>
+          <text x="287" y="376" fill="#93a4c8" font-size="11">• zs_evilknight 与 ZS/extrazombie 冲突</text>
+          <text x="287" y="392" fill="#93a4c8" font-size="11">• 客户端 UI 每帧射线+全量重传</text>
+
+          <!-- ARROW BETWEEN -->
+          <line x1="534" y1="220" x2="582" y2="220" stroke="#38bdf8" stroke-width="3" marker-end="url(#arr-blue)"/>
+          <text x="558" y="208" fill="#38bdf8" font-size="11" font-weight="700" text-anchor="middle">重构</text>
+
+          <!-- RIGHT: TARGET -->
+          <rect x="592" y="12" width="516" height="416" rx="12" fill="#161f38" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.5"/>
+          <text x="608" y="38" fill="#10b981" font-size="15" font-weight="700">目标架构：分层解耦 + 事件缓存 + 预算调度 + 可融合内核</text>
+
+          <rect x="608" y="54" width="484" height="58" rx="8" fill="#112b29" stroke="#10b981"/>
+          <text x="622" y="75" fill="#6ee7b7" font-size="13" font-weight="700">L4 宿主适配层（Dual-Boot Adapter：独立插件 / ZS 内嵌单插件双模式）</text>
+          <text x="622" y="95" fill="#d1fae5" font-size="11">ZS 钩子直连（Nail/Sigil/Nest/Downed/Wave/Boss）| 统一 NET_MSG &amp; DebugMenu | 取代 zsbots</text>
+
+          <rect x="608" y="126" width="234" height="84" rx="8" fill="#172544" stroke="#38bdf8"/>
+          <text x="620" y="146" fill="#7dd3fc" font-size="12.5" font-weight="700">L3 战术导演黑板 (Director)</text>
+          <text x="620" y="165" fill="#cbd5e1" font-size="11">• 全局防线/印记/巢穴态势感知</text>
+          <text x="620" y="181" fill="#cbd5e1" font-size="11">• 1次反向 Dijkstra 距离场共享</text>
+          <text x="620" y="197" fill="#cbd5e1" font-size="11">• 智能刷怪/巢穴分配/Boss协同</text>
+
+          <rect x="858" y="126" width="234" height="84" rx="8" fill="#172544" stroke="#818cf8"/>
+          <text x="870" y="146" fill="#c7d2fe" font-size="12.5" font-weight="700">L3 能力驱动职业系统 (81+职业)</text>
+          <text x="870" y="165" fill="#cbd5e1" font-size="11">• 动态读取 ZombieClasses 属性</text>
+          <text x="870" y="181" fill="#cbd5e1" font-size="11">• 可插拔技能 Trait（飞扑/钩子/投石）</text>
+          <text x="870" y="197" fill="#cbd5e1" font-size="11">• 精简 FSM 爬行者 (~500行) + 幸存者</text>
+
+          <rect x="608" y="224" width="484" height="72" rx="8" fill="#1b2640" stroke="#38bdf8"/>
+          <text x="622" y="245" fill="#e6ecf8" font-size="12.5" font-weight="700">L2 统一运动与脱困层 (Locomotion) + 时间片协程调度器 (≤1.5ms/tick)</text>
+          <text x="622" y="265" fill="#93a4c8" font-size="11">• 单一 Walk/Attack/Climb/Pounce/Ladder/Door 管线 + 统一避障状态机（消除4处复制代码）</text>
+          <text x="622" y="282" fill="#93a4c8" font-size="11">• 事件驱动实体缓存（零 ents.GetAll()）+ 分帧异步寻路/建巢点评分</text>
+
+          <rect x="608" y="310" width="234" height="102" rx="8" fill="#1b2640" stroke="#10b981"/>
+          <text x="620" y="330" fill="#6ee7b7" font-size="12.5" font-weight="700">L1 统一图引擎 (INavGraph)</text>
+          <text x="620" y="349" fill="#cbd5e1" font-size="11">• D3botNav / SourceNav 统一接口</text>
+          <text x="620" y="365" fill="#cbd5e1" font-size="11">• 空间哈希网格 + 纯数字坐标缓存</text>
+          <text x="620" y="381" fill="#cbd5e1" font-size="11">• Indexed Min-Heap (DecreaseKey)</text>
+          <text x="620" y="397" fill="#cbd5e1" font-size="11">• 真 Live/Draft 隔离 + Delta 同步</text>
+
+          <rect x="858" y="310" width="234" height="102" rx="8" fill="#1b2640" stroke="#c084fc"/>
+          <text x="870" y="330" fill="#e9d5ff" font-size="12.5" font-weight="700">L1 质量与运维基座</text>
+          <text x="870" y="349" fill="#cbd5e1" font-size="11">• 安全加固 ULX + SteamID64 冷却</text>
+          <text x="870" y="365" fill="#cbd5e1" font-size="11">• 低开销客户端渲染 + VGUI 工具</text>
+          <text x="870" y="381" fill="#cbd5e1" font-size="11">• LuaJIT SPEC 合规 (luajit -bl)</text>
+          <text x="870" y="397" fill="#cbd5e1" font-size="11">• zz_ai_testharness + 性能基准门禁</text>
+        </svg>
+      </div>
+    </section>
+
+    <!-- SECTION 4: FUSION ANALYSIS -->
+    <section class="block" id="sec-fusion">
+      <div class="sec-header">
+        <h3><span class="sec-num">04</span> ZS 与 D3bot 融合为单个插件的可行性与方案深度对比</h3>
+      </div>
+
+      <div class="callout success">
+        <strong>核心结论：技术上完全可行且收益极高，但工程形态上最推荐“方案 C（核心独立维护于 DEbot + 单插件无缝内嵌融合）”，如果不需要对外独立发布 DEbot 则可直接采用“方案 B（彻底内化为 ZS 原生子模块）”。</strong>
+        原因在于：你的 ZS（<code>zombie_survival_change</code>）本身已经以插件形式挂载 <code>gamemodes/zombiesurvival/</code>，且已经硬依赖 <code>D3bot.GetBots()</code>、<code>botavatar</code> 拼音命名规则和 <code>sv_downed</code> 感染循环——两者在事实上已经密不可分，唯独“两个目录/两个加载阶段”带来了大量的契约错位、加载顺序 hack 和重复维护成本。
+      </div>
+
+      <div class="tabs" id="fusionTabs">
+        <button class="tab-btn active" data-tab="compare">三方案全方位对比矩阵</button>
+        <button class="tab-btn" data-tab="optC">方案 C（推荐）：双仓内核 + 单插件融合</button>
+        <button class="tab-btn" data-tab="optB">方案 B：彻底内化单插件（合并入 ZS）</button>
+        <button class="tab-btn" data-tab="optA">方案 A：保持双独立插件 + 契约桥</button>
+        <button class="tab-btn" data-tab="gotchas">GMod 融合必踩坑清单（技术约束）</button>
+      </div>
+
+      <div class="tab-panel active" id="tab-compare">
+        <div class="card" style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th style="width:16%;">评估维度</th>
+                <th style="width:27%;">方案 A：独立双插件 + 桥接契约</th>
+                <th style="width:28%;">方案 B：彻底融合为单个 ZS 插件</th>
+                <th style="width:29%;">方案 C（推荐）：DEbot 独立仓 + 内嵌单插件融合</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>加载时机与引擎顺序</strong></td>
+                <td>仍受限于 <code>lua/autorun/</code> 先于 Gamemode 执行，需靠钩子延迟初始化。</td>
+                <td><span class="badge b-ok">最优</span> 经 <code>include_library("d3bot")</code> 在 ZS 内部加载，天然具备 <code>GM</code>/<code>TEAM_*</code>/<code>NET_MSG</code>，切 Sandbox/TTT 零执行。</td>
+                <td><span class="badge b-ok">最优</span> 支持 Dual-Boot：嵌进 ZS 时走 <code>include_library</code>，单独装时走 <code>autorun</code>。</td>
+              </tr>
+              <tr>
+                <td><strong>跨插件 Bug 根治度</strong></td>
+                <td>中等：仍需分别修改 ZS（<code>sv_downed</code>、<code>init.lua</code>、<code>weapon_zs_fleshcreeper</code>）与 D3bot，易版本脱节。</td>
+                <td><span class="badge b-ok">彻底根治</span> 单仓库单提交同步修改 ZS 与 Bot；直接淘汰 <code>gamemode/zsbots/init.lua</code>。</td>
+                <td><span class="badge b-ok">彻底根治</span> ZS 侧仅保留清晰扩展点，通过 Submodule 锁定精确 Commit 版本。</td>
+              </tr>
+              <tr>
+                <td><strong>Git 仓库 &amp; <code>JieZhiF/DEbot</code> 价值</strong></td>
+                <td><code>DEbot</code> 保持 712KB 轻量独立，方便给社区/其他 ZS 服务器复用。</td>
+                <td><span class="badge b-p1">注意</span> 合并入 894MB 的 <code>zombie_survival_change</code> 后，<code>JieZhiF/DEbot</code> 仓库将闲置或变为历史归档。</td>
+                <td><span class="badge b-ok">双赢</span> <code>JieZhiF/DEbot</code> 保持轻量干净可开源分享，同时服务器以<strong>单个完整 ZS 插件目录</strong>部署！</td>
+              </tr>
+              <tr>
+                <td><strong>ZS 特色玩法集成深度</strong></td>
+                <td>需大量防御式探测（<code>if ZSDowned then</code>、猜实体类名）。</td>
+                <td><span class="badge b-ok">原生直连</span> 接入 <code>NET_MSG</code>、<code>!debugmenu</code>、<code>ZSDowned</code>、<code>OnNailCreated</code>、<code>botavatar</code> 统一清单。</td>
+                <td><span class="badge b-ok">原生直连</span> 经 <code>adapters/zs_cn.lua</code> 原生对接全部 ZS-CN 特性，且不破坏标准 ZS 兼容。</td>
+              </tr>
+              <tr>
+                <td><strong>自动化测试覆盖</strong></td>
+                <td>难在 <code>zz_ai_testharness</code> 中联动测试。</td>
+                <td><span class="badge b-ok">原生纳入</span> 直接受 <code>SPEC.md</code> 与 <code>tools/gmod-test/</code> L2 测试保护。</td>
+                <td><span class="badge b-ok">原生纳入</span> 融合后同步运行 ZS L2 测试 + DEbot 性能基准测试。</td>
+              </tr>
+              <tr>
+                <td><strong>升级上游 / 维护成本</strong></td>
+                <td>两处分别维护，同步契约成本高。</td>
+                <td>中：单一目录部署最省心，但与原版 D3bot 彻底分叉。</td>
+                <td><span class="badge b-ok">最低</span> 核心算法在 DEbot 独立演进，ZS 仅需 <code>git submodule update</code> 即可同步。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-optC">
+        <div class="card">
+          <h4>方案 C（推荐）：DEbot 独立仓研发 + 单插件无缝融合部署</h4>
+          <p>完美解决“既想在 <code>JieZhiF/DEbot</code> 干净地重构与管理 Bot 代码，又想把 ZS 和 D3bot 融合为单个插件部署并深度联动”的双重诉求：</p>
+          <pre>addons/zombie_survival_change/                # 最终服务器只需这「一个」主插件目录！
+├── lua/
+│   └── ulx/modules/sh/ulx_d3bot_module.lua   # ULX 模块必须放 addon 根 lua/ulx/（GMod/ULX 扫描规则）
+└── gamemodes/zombiesurvival/
+    ├── content/materials/botavatar/          # 机器人头像与名字清单统一校验
+    └── gamemode/
+        ├── d3bot/                            # ← Git Submodule 指向 JieZhiF/DEbot (或打包脚本同步)
+        │   ├── core/                         # 导航图 INavGraph、空间网格、MinHeap、FlowField、Scheduler
+        │   ├── locomotion/                   # 统一移动/攀爬/飞扑/梯子/防线脱困引擎
+        │   ├── director/                     # 战术黑板、智能刷怪、巢穴布局、波次控量
+        │   ├── abilities/                    # 可插拔职业技能 Trait（覆盖全部 81 职业 + Boss）
+        │   ├── handlers/                     # 精简状态机（undead_core / fleshcreeper / survivor / crow）
+        │   ├── adapters/
+        │   │   ├── zs_standard.lua           # 标准 ZS 兼容层（供独立使用 DEbot 时）
+        │   │   └── zs_cn_native.lua          # 你的 ZS-CN 深度集成层（Downed/Nail/Sigil/BTokens/DebugMenu）
+        │   ├── ui/                           # 增量 Delta 编辑器 UI + VGUI
+        │   └── shared.lua / server.lua / client.lua  # Dual-Boot 入口：兼容 include_library 与 autorun
+        └── (退役旧版 gamemode/zsbots/init.lua)</pre>
+          <ul class="compact">
+            <li><strong>部署形态：</strong>游戏服务器 <code>addons/</code> 下不再需要单独的 <code>addons/d3bot/</code>（只需移除或禁用原 <code>addons/d3bot</code>），ZS 单插件自带全部 Bot 能力。</li>
+            <li><strong>研发形态：</strong>你在 <code>JieZhiF/DEbot</code> 上拥有清晰、纯净、可开源的 Git 提交历史，不与 894MB 的地图/模型资源混在一起。</li>
+            <li><strong>数据无损：</strong>继续读写 <code>garrysmod/data/d3bot/navmesh/map/</code>，存量 1,100+ 地图导航文件 100% 零成本沿用。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-optB">
+        <div class="card">
+          <h4>方案 B：彻底内化为 ZS 单一插件（完全合并代码库）</h4>
+          <p>如果你完全不打算把 <code>DEbot</code> 独立分发给其他 ZS 服务器，只服务于你自己的 ZS-CN 服务器，可以直接将重构后的 DEbot 全部代码直接合入 <code>addons/zombie_survival_change</code>：</p>
+          <ul class="compact">
+            <li>将核心代码放入 <code>gamemodes/zombiesurvival/gamemode/bot/</code>，通过 <code>include_library("bot")</code> 加载。</li>
+            <li>彻底删除遗留的 <code>gamemode/zsbots/init.lua</code> 与 <code>zsbotnb</code>，所有 <code>pl.IsZSBot</code> 判断统一收口为 <code>pl:IsBot()</code>。</li>
+            <li>将 <code>D3bot.MapNavMeshNetworkStr</code> 直接写入 <code>gamemode/net_messages.lua</code>（<code>NET_MSG</code>），满足 <code>05_net_registry.luatest</code>。</li>
+            <li>将 D3bot 全部调试开关/配额倍率直接注册进 <code>sh_debugregistry.lua</code>，游戏内 <code>!debugmenu</code> 一键调参。</li>
+            <li>将 <code>weapon_zs_fleshcreeper/init.lua</code> 的建巢校验函数抽取为共享查询函数 <code>CanPlaceNestAt(pos, owner)</code>，让爬行者 Bot 与真人玩家共用<strong>完全同一份规则</strong>！</li>
+            <li>同时顺手清理冲突插件 <code>addons/zs_evilknight</code>（删除重复文件），并评估是否也将 <code>extrazombie</code> 合入统一维护。</li>
+            <li><strong>唯一代价：</strong><code>JieZhiF/DEbot</code> 仓库失去活跃同步目标（除非反向导出），且 <code>zombie_survival_change</code> 当前 175 个未提交改动需先理顺提交边界。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-optA">
+        <div class="card">
+          <h4>方案 A：保持两个独立插件 + 正式契约桥（保守方案）</h4>
+          <ul class="compact">
+            <li><code>addons/d3bot</code> 继续作为独立插件绑定 <code>JieZhiF/DEbot</code>，完成全量 Bug 修复、性能重构与 AI 模块化。</li>
+            <li>在 ZS 侧仅做最小必要补丁（大约 5 处）：<code>init.lua</code> 增加 <code>if D3bot and D3bot.GetBots</code> 防护及排除 <code>D3bot_BabyBot</code>、修复 <code>sv_downed.lua</code> 人类 Bot 死锁、<code>weapon_zs_fleshcreeper</code> 兼容 Bot 右键建巢、统一 <code>PreviouslyDied</code> 对 Bot 的 <code>UniqueID</code>/<code>UserID</code> 兜底。</li>
+            <li><strong>适用场景：</strong>希望把 <code>JieZhiF/DEbot</code> 打造成面向全社区的下一代 D3bot 替代品，不与某一个 ZS 魔改版强绑定。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-gotchas">
+        <div class="card">
+          <h4>GMod 引擎将 ZS 与 D3bot 融合为单插件时的 6 个关键技术约束</h4>
+          <ol class="compact">
+            <li><strong>ULX 模块路径不可迁入 <code>gamemodes/</code>：</strong>ULX 只扫描各 addon 根目录的 <code>lua/ulx/modules/{sh,cl}/*.lua</code>。即便融合为单插件，也必须在 <code>addons/zombie_survival_change/lua/ulx/modules/sh/</code> 保留 <code>ulx_d3bot_module.lua</code>（同一插件目录可同时包含 <code>gamemodes/</code> 与 <code>lua/</code>，GMod 完全原生支持！）。</li>
+            <li><strong><code>azlib.lua</code> 与 <code>handle.lua</code> 路径假设会失效：</strong>原版 <code>azlib.lua:223</code> 通过裁剪 <code>"lua/"</code> 前缀扫描文件，<code>handle.lua:10</code> 硬编码 <code>file.Find("d3bot/sv_zs_bot_handler/handlers/*.lua", "LUA")</code>。迁入 <code>gamemodes/zombiesurvival/gamemode/</code> 后必须改用相对路径 / ZS 的 <code>loader.lua</code>。</li>
+            <li><strong><code>SPEC.md</code> 与 <code>zz_ai_testharness</code> 门禁规则：</strong>
+              <code>03_code_hygiene.luatest</code> 禁止 <code>continue</code> / <code>!=</code> / <code>&&</code> / <code>||</code> / <code>//</code>；
+              <code>05_net_registry.luatest</code> 要求 <code>gamemode/</code> 下所有 <code>net.Start</code> 走 <code>NET_MSG</code>；
+              <code>02_load_errors.luatest</code> 校验 <code>AddCSLuaFile</code> 清单——融合前必须全部对齐，确保零测试红灯。</li>
+            <li><strong>必须保留全局 <code>D3bot</code> 兼容门面（Facade）：</strong><code>addons/ulx_zs_bundle</code> 依赖 <code>D3bot.Names</code>、<code>pl.D3bot_BabyBot</code> 与 <code>botmod</code> 命令；保留只读/代理兼容层可避免误伤第三方插件。</li>
+            <li><strong>地图数据目录保持 <code>data/d3bot/</code>：</strong>不改变 <code>garrysmod/data/d3bot/navmesh/map/</code> 与 <code>data/extraprops/</code> 路径，确保现有 1,100+ 导航网格无缝继承。</li>
+            <li><strong>语言文件合并：</strong>将 <code>d3bot/lua/zombiesurvival/gamemode/languages/d3bot_*.lua</code> 直接移入 <code>gamemodes/zombiesurvival/gamemode/languages/</code>，避免依赖多插件 VFS 叠加顺序。</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: ROADMAP -->
+    <section class="block" id="sec-roadmap">
+      <div class="sec-header">
+        <h3><span class="sec-num">05</span> 分阶段实施路线图（Phase 0 → Phase 4）</h3>
+      </div>
+
+      <div class="phase-card">
+        <h4><span>Phase 0：Git 基线建立、备份与环境清理</span> <span class="badge b-p2">前置准备</span></h4>
+        <ul class="compact">
+          <li>建立安全的 Git 工作流：克隆/关联 <code>JieZhiF/DEbot</code>，将原版 D3bot 固定在 <code>upstream</code> 分支，将当前本地已含 #152 的代码建立 <code>legacy-152</code> 基线快照分支，并在新的 <code>refactor/v2</code> 分支开展重构。</li>
+          <li>运行现有 <code>luajit -bl</code> 语法扫描与 <code>zz_ai_testharness</code> 建立通过基线；记录当前 <code>d3bot_benchmark</code> 寻路耗时作为重构前性能对照。</li>
+          <li>清理 <code>data/d3bot/navmesh/map/*:Zone.Identifier</code> 垃圾文件，标记并处理 <code>addons/zs_evilknight</code> 重复冲突文件。</li>
+        </ul>
+      </div>
+
+      <div class="phase-card" style="border-left-color:var(--p0);">
+        <h4><span>Phase 1：P0 致命 Bug 修复与安全止血</span> <span class="badge b-p0">高优立即收益</span></h4>
+        <ul class="compact">
+          <li>修复 <code>handle.lua:24</code> 缓存覆盖、<code>sv_zs_utilities.lua:108</code> 双倍波次锁职业与重复键、<code>OwnerUID</code>（<code>SteamID64</code> 统一）、<code>PreviouslyDied</code> 键错配、<code>sv_downed.lua</code> 人类 Bot 死锁、<code>init.lua</code> 无保护 <code>D3bot.GetBots()</code> 与 <code>D3bot_BabyBot</code> 过滤。</li>
+          <li>修复 <code>azlib.lua</code> 二叉堆 <code>DecreaseKey</code>、<code>1_navmesh_sv.lua</code> Live/Draft 同表共享、<code>1_navmesh.lua:178</code> 节点 ID 冲突覆盖、<code>sv_navmesh_generate.lua:132</code> 钩子泄漏、<code>sv_path.lua</code> Valve 优先级与 <code>MaxHeight</code> 崩溃。</li>
+          <li>修复 <code>undead_fallback.lua:191</code> 过滤函数反转失效、<code>undead_fleshcreeper.lua</code> 4 个错误职业名与 <code>Volatile</code> 错漏、<code>sv_config.lua:10</code> <code>prop_resupplybox</code> 拼写。</li>
+          <li>安全加固：修复 <code>ulxSlotsDisconnect</code> 覆盖事故、<code>Remove/SpawnProp</code> 校验与模型白名单、<code>!human</code> 改为 <code>SteamID64</code> 冷却、18 个 ULX 控制台空指针与 <code>PlayerDisconnected</code> 定时器清理。</li>
+        </ul>
+      </div>
+
+      <div class="phase-card" style="border-left-color:var(--p1);">
+        <h4><span>Phase 2：导航引擎、空间索引与性能架构重构</span> <span class="badge b-p1">核心性能跃迁</span></h4>
+        <ul class="compact">
+          <li>抽象统一 <code>INavGraph</code>（消除 D3botNav / SourceNav 双重代码漂移）。</li>
+          <li>引入 2D/3D 空间哈希网格 + 纯数字坐标缓存；<code>sv_navmesh_generate</code> 改为 <code>O(N+E)</code> 哈希映射。</li>
+          <li>实现<strong>反向多源 Dijkstra 距离场</strong> + <strong>事件驱动实体缓存</strong>（钩住 Nail/Nest/Sigil/Wave 事件），彻底消灭 <code>SelectSmartSpawn</code> 与 <code>FindBuildPosition</code> 的同步 A* 风暴与 <code>ents.GetAll()</code>。</li>
+          <li>实现 <strong>1.5ms/tick 时间片协程调度器</strong>；改造编辑器为增量 Delta 同步 + 低开销客户端 HUD/射线渲染。</li>
+        </ul>
+      </div>
+
+      <div class="phase-card" style="border-left-color:var(--accent);">
+        <h4><span>Phase 3：AI 彻底模块化重构（81 职业 + ZS 深度玩法）</span> <span class="badge b-p2">体验质变</span></h4>
+        <ul class="compact">
+          <li>重构 <code>Locomotion</code> 层（合并 <code>Walk</code> / <code>WalkAttackAuto</code>，统一脱困与避障状态机）。</li>
+          <li>构建 <strong>Director Blackboard</strong> 战术导演层与 <strong>能力驱动职业注册表</strong>（自动适配全部 81 职业 + <code>extrazombie</code> 技能 Trait：Tank 投石、Undertaker 吹箭、Zombine 自爆雷、Devourer 钩爪、Shade 投物、Giga 抛幼体、Disguise 伪装等）。</li>
+          <li>将 3,279 行 <code>undead_fleshcreeper.lua</code> 重构为清晰、分帧、共用 ZS 原生校验规则的 500 行模块。</li>
+          <li>深度适配 ZS 特色机制：<code>ZSDowned</code> 倒地识别/守尸/救援、印记与逃生门战术、冰冻状态豁免、可选幸存者 Bot 生产化。</li>
+        </ul>
+      </div>
+
+      <div class="phase-card" style="border-left-color:var(--ok);">
+        <h4><span>Phase 4：ZS × D3bot 单插件融合与 L2 自动化验证</span> <span class="badge b-ok">终态收口</span></h4>
+        <ul class="compact">
+          <li>按你最终拍板的融合方式（方案 C 或 方案 B）完成目录整合：迁入 <code>include_library("d3bot")</code>、保留根目录 ULX 入口、合入语言文件、退役 <code>gamemode/zsbots/init.lua</code>。</li>
+          <li>接入 <code>NET_MSG</code> 注册表、<code>sh_debugregistry.lua</code>（<code>!debugmenu</code>）、统一 <code>botavatar</code> + 名称清单。</li>
+          <li>编写并运行 <code>zz_ai_testharness</code> 自动化测试套件 + <code>luajit -bl</code> 全量检查 + <code>d3bot_benchmark</code> 对比验收，推送至 <code>JieZhiF/DEbot</code>（及 ZS 融合分支）。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SECTION 6: MULTI-AGENT & MODEL ORCHESTRATION -->
+    <section class="block" id="sec-agents">
+      <div class="sec-header">
+        <h3><span class="sec-num">06</span> 正式修改阶段：主控指挥架构与多子智能体模型编排</h3>
+      </div>
+
+      <div class="card">
+        <h4>当前环境可用子智能体模型档位（经工具接口核验）</h4>
+        <p style="margin:0 0 10px;color:var(--text-muted);">
+          正式进入修改阶段后，我将作为<strong>总架构师 / 指挥官（Coordinator）</strong>负责任务拆解、接口契约冻结、按文件所有权零冲突并行派发子智能体、以及每阶段合并审查与验证门禁。当前 <code>invoke_subagent</code> 支持 4 个可选模型档位，按任务复杂度精准匹配如下：
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>子智能体角色（自定义类型）</th>
+              <th>选配模型档位</th>
+              <th>职责与独占文件边界（防并行冲突）</th>
+              <th>适用阶段</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>主控指挥官 (Main Agent)</strong></td>
+              <td><code>inherit</code><br/><span style="font-size:0.75rem;color:var(--text-muted);">当前旗舰 High 模型</span></td>
+              <td>全局架构裁决、接口契约定义、Git 分支合并、跨模块联调审查、最终验证门禁与向你汇报。</td>
+              <td>全阶段</td>
+            </tr>
+            <tr>
+              <td><strong><code>nav-engine-dev</code></strong><br/>导航与图算法工程师</td>
+              <td><code>inherit</code> / <code>pro</code></td>
+              <td><code>INavGraph</code>、空间哈希网格、Indexed Min-Heap (<code>DecreaseKey</code>)、反向 Dijkstra 距离场、Live/Draft 隔离与 <code>sv_navmesh_generate</code>。</td>
+              <td>Phase 1 / 2</td>
+            </tr>
+            <tr>
+              <td><strong><code>ai-behavior-dev</code></strong><br/>AI 与状态机架构师</td>
+              <td><code>inherit</code> / <code>pro</code></td>
+              <td>时间片调度器、Director Blackboard、统一 Locomotion/脱困引擎、81 职业 Trait 注册表、爬行者 AI 彻底重构、幸存者 AI。</td>
+              <td>Phase 1 / 2 / 3</td>
+            </tr>
+            <tr>
+              <td><strong><code>zs-fusion-dev</code></strong><br/>ZS 集成与融合工程师</td>
+              <td><code>pro</code></td>
+              <td>ZS 侧接口对齐（<code>init.lua</code> Boss 挑选、<code>sv_downed.lua</code>、<code>weapon_zs_fleshcreeper</code>、<code>NET_MSG</code>、<code>sh_debugregistry</code>、<code>zsbots</code> 退役、<code>botavatar</code> 统一）。</td>
+              <td>Phase 1 / 4</td>
+            </tr>
+            <tr>
+              <td><strong><code>ui-ulx-sec-dev</code></strong><br/>UI / ULX 与安全工程师</td>
+              <td><code>flash</code></td>
+              <td><code>ulx_d3bot_module.lua</code> 安全加固与控制台兼容、<code>1_extraprop_sv.lua</code>、<code>2_mapnavmeshui_{sv,cl}.lua</code> Delta 同步与客户端性能优化、VGUI 面板补全。</td>
+              <td>Phase 1 / 2</td>
+            </tr>
+            <tr>
+              <td><strong><code>hygiene-qa-bot</code></strong><br/>规范校验与机械清理员</td>
+              <td><code>flash_lite</code> / <code>flash</code></td>
+              <td><code>luajit -bl</code> 全量语法校验、清除 GLua <code>continue</code>/CRLF、<code>:Zone.Identifier</code> 清理、编写重复性单测用例与执行 <code>zz_ai_testharness</code> / <code>sv_benchmark</code> 回归跑测。</td>
+              <td>Phase 0–4 门禁</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>并行防冲突机制：</strong>每个 Phase 内采用 <code>define_subagent</code> 注册专用角色 + 严格文件所有权划分（必要时配合 <code>Workspace: "share"</code> 独立工作副本）并行推进；上一波子智能体完成后，由 <code>hygiene-qa-bot</code> 与主控统一执行 <code>luajit -bl</code> + <code>zz_ai_testharness</code> 门禁验收，确认零报错后再推进下一 Phase。
+      </div>
+    </section>
+
+    <!-- SECTION 7: DECISIONS NEEDED -->
+    <section class="block" id="sec-decisions">
+      <div class="sec-header">
+        <h3><span class="sec-num">07</span> 启动正式修改前，需要你拍板的 4 个关键决策</h3>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>决策 1：ZS 与 D3bot 的融合形态</h4>
+          <ul class="compact">
+            <li><strong>选项 C（推荐）：</strong>DEbot 作为独立仓库 <code>JieZhiF/DEbot</code> 干净维护，但通过 Dual-Boot + Git Submodule <strong>融合进 <code>zombie_survival_change</code> 单插件部署</strong>（兼得开源复用与单插件深度联动）。</li>
+            <li><strong>选项 B：</strong>彻底并入 <code>zombie_survival_change</code> 单仓库单插件，<code>DEbot</code> 仓库仅做归档或镜像。</li>
+            <li><strong>选项 A：</strong>保持两个完全独立插件，仅在 ZS 侧打 5 处最小兼容性补丁。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>决策 2：改造深度（渐进重构 vs 彻底重写）</h4>
+          <ul class="compact">
+            <li><strong>彻底模块化重构（推荐）：</strong>保留已有导航数据格式与核心思路，但按 Phase 0–4 重写 <code>INavGraph</code>、Flow Field、时间片调度、Director 黑板、81 职业 Trait 与精简爬行者 AI。</li>
+            <li><strong>稳健修复+性能升级：</strong>仅执行 Phase 0–2（修复全部 30+ Bug、解决卡顿与安全漏洞、适配自定义职业），保留现有文件布局。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>决策 3：幸存者（人类）Bot 与 Boss 策略</h4>
+          <ul class="compact">
+            <li>是否要在 Phase 3 同步将<strong>幸存者 Bot</strong>（<code>D3bot.SurvivorsEnabled</code>）重构至生产可用（含倒地救援、弹药补给、后退射击、逃生门撤离）？还是优先聚焦<strong>僵尸 Bot + Boss + 爬行者</strong>？</li>
+            <li>是否允许机器人通过 <code>BTokens</code> 使用僵尸变异商店，以及是否一并清理冲突插件 <code>addons/zs_evilknight</code>？</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h4>决策 4：Git 推送与 ZS 脏工作区边界</h4>
+          <ul class="compact">
+            <li><code>addons/zombie_survival_change</code> 当前有 175 个未提交修改：融合/修改 ZS 侧文件前，是否希望我先为 ZS 创建独立保护分支或备份补丁，还是直接在其当前工作区操作？</li>
+            <li><code>JieZhiF/DEbot</code> 重构完成后，是否先在本地验证通过后再由你决定 push 到 GitHub？</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const ISSUES = [
+  // P0
+  {
+    id: "BUG-01", sev: "P0", cat: "ZS_SYNC",
+    title: "波次解锁双倍相乘 + pairs 重复遍历，导致 Wave ≥ 2 职业被锁死",
+    loc: "d3bot/lua/d3bot/sv_zs_utilities.lua:108-124",
+    desc: "ZS 在注册职业时已预乘 tab.Wave = math.floor(tab.Wave * NumberOfWaves)；D3bot 的 GetUnlockedZombieClasses() 再次乘以 maxWave（例如 Wave 2 变成 2×6=12），彻底锁死所有高波次职业；且 pairs(GAMEMODE.ZombieClasses) 同时遍历数字键与字符串键，导致结果翻倍。",
+    fix: "直接复用 ZS 原生 GAMEMODE:IsClassUnlocked(name) 或基于去重职业列表校验。"
+  },
+  {
+    id: "BUG-02", sev: "P0", cat: "ZS_SYNC",
+    title: "爬行者巢穴 OwnerUID 键错配（UniqueID vs SteamID64）+ IsCreeperNest 属性不存在",
+    loc: "sv_zs_utilities.lua:379,626 | undead_fleshcreeper.lua:1347,3114,3240 | zs/weapon_zs_fleshcreeper/init.lua:41",
+    desc: "ZS 武器将 ent.OwnerUID 设为 owner:SteamID64()，而 D3bot 全程用 bot:UniqueID() 比对，导致 CountOwnBuiltNests / GetUnbuiltNest / GetLeaderNestInProgress 全部失效！且 prop_creepernest 上只有 ENT.ZombieConstruction=true，没有 IsCreeperNest。",
+    fix: "统一通过 GetNestOwner()==bot 或 SteamID64 比对，改用 ent:GetClass()=='prop_creepernest' / ent.ZombieConstruction。"
+  },
+  {
+    id: "BUG-03", sev: "P0", cat: "ZS_SYNC",
+    title: "PreviouslyDied 键不匹配 + PlayerInitialSpawn 递归重入",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/supervisor.lua:30-36 | zs/gamemode/init.lua:2919,2944",
+    desc: "D3bot 写入 GAMEMODE.PreviouslyDied[pl:UniqueID()]，而 ZS-CN 已改为 SteamID64()，强制阵营分配机制失效；同时在 PlayerInitialSpawn 钩子内部再次手调 GAMEMODE:PlayerInitialSpawn(pl) 造成重复初始化。",
+    fix: "融合或桥接 ZS 的 AutoAssignTeam / Bot 出生阵营显式标记，移除重复调用。"
+  },
+  {
+    id: "BUG-04", sev: "P0", cat: "ZS_SYNC",
+    title: "幸存者 Bot 倒地永久死亡死锁",
+    loc: "zs/gamemode/sv_downed.lua:36 | zs/gamemode/init.lua:3469,4588",
+    desc: "人类 Bot 被僵尸击杀进入 ZSDowned.Enter 时因 pl:IsBot() 直接 return（未调用 TrueDeath 转僵尸），而 PlayerDeathThink 跳过 TEAM_HUMAN 死亡玩家，导致人类 Bot 永久处于死亡黑屏状态卡占名额。",
+    fix: "在 ZSDowned.Enter 中允许人类 Bot 正常进入倒地（支持被救）或在禁用倒地时显式调用 ZSDowned.TrueDeath(pl)。"
+  },
+  {
+    id: "BUG-05", sev: "P0", cat: "ZS_SYNC",
+    title: "ZS 无保护硬调 D3bot.GetBots()，且未排除 BabyBot 变 Boss",
+    loc: "zs/gamemode/init.lua:1459,1814 | ulx_zs_bundle/ulx_zs_commands.lua:319",
+    desc: "ZS 的 SpawnMultipleBosses / CalculateNextBoss 未判空直接调用 D3bot.GetBots()，卸载 D3bot 即崩服；且未过滤小鬼（BabyBot），同时 ulx_zs_bundle 查的是 D3bot_BabyBot 而 D3bot 设的是 IsBabyBot / D3bot_BabyOwner。",
+    fix: "统一标准化字段 pl.D3bot_IsBabyBot，ZS 侧加安全判断并剔除小鬼实体。"
+  },
+  {
+    id: "BUG-06", sev: "P0", cat: "ZS_SYNC",
+    title: "爬行者武器 Think 补丁缺失 + 状态字段路径变更失效",
+    loc: "undead_fleshcreeper.lua:1648,1684 | zs/entities/weapons/weapon_zs_fleshcreeper/shared.lua:22",
+    desc: "Discussion #152 假定已修改 ZS 爬行者武器 Think() 读取 D3bot_Mem.FleshcreeperState，但 ZS 武器仍只看 KeyDown(IN_ATTACK2)，且 D3bot 自己已将该字段移入 mem.Volatile.FleshcreeperState。",
+    fix: "提供标准 Bot 建巢状态接口，并在融合后由武器层直接共享校验函数与持续按键逻辑。"
+  },
+  {
+    id: "BUG-07", sev: "P0", cat: "ZS_SYNC",
+    title: "4 个硬编码职业名拼错 + 缺失 15+ 自定义/扩展僵尸与 Boss",
+    loc: "undead_fleshcreeper.lua:46-108 | undead_fallback.lua:336-345",
+    desc: "Zombie Gore Blaster(实为 Gore Blaster Zombie)、Lacerator Charging(实为 Charger)、Fast Zombie Slingshot(实为 Slingshot Zombie)、Skeletal Lurker(实为 Skeletal Crawler) 全部失配；且完全不认识 Tank、Undertaker、Death、Titan3、Iron Armor、disguisezombie 等。",
+    fix: "废除静态名称硬编码，改为基于 GAMEMODE.ZombieClasses 与武器统计动态评分的能力驱动注册表。"
+  },
+  {
+    id: "BUG-08", sev: "P0", cat: "AI",
+    title: "FindHandler 缓存覆盖 Bug（每次新职业清空同阵营全部缓存）",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/handle.lua:23-26",
+    desc: "handlerLookup[team] = {} 无条件重置了整个阵营表，导致每遇到一种新僵尸职业就清掉之前所有职业的缓存；且未校验 GAMEMODE.ZombieClasses[zombieClass] 是否为 nil。",
+    fix: "改为 handlerLookup[team] = handlerLookup[team] or {} 并增加空值保护。"
+  },
+  {
+    id: "BUG-09", sev: "P0", cat: "AI",
+    title: "IsPathClearOfBarricades 射线 filter 返回 false，逻辑完全反转永远返回 true",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/handlers/undead_fallback.lua:191-194,209-211",
+    desc: "在 GMod 中 Trace filter 函数返回 false 表示忽略该实体。代码意图“命中防线”却写了 return false，导致忽略所有实体、永远判定路径无防线遮挡。",
+    fix: "改为 filter = bot 或返回 true/基于防线集合判定，并整合进统一障碍查询服务。"
+  },
+  {
+    id: "BUG-10", sev: "P0", cat: "AI",
+    title: "爬行者多处严重逻辑缺陷：未声明局部变量、Volatile 漏写、STATE_BACKING_OFF 悬空",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/handlers/undead_fleshcreeper.lua:425,1754,3100",
+    desc: "ApplyPostBuildBehavior 在局部函数定义前调用 IsLeadFleshCreeper/UpdateLeaderState（解析为全局 nil）；跟随者读 leaderMem.StuckAttackEntity（缺 .Volatile）；受击进入 STATE_BACKING_OFF 但 UpdateBotCmdFunction 无对应分支反而落入攻击。",
+    fix: "在 Phase 3 彻底用清晰分层 FSM 重写爬行者 AI，Phase 1 先修复关键空分支。"
+  },
+  {
+    id: "BUG-11", sev: "P0", cat: "NAV",
+    title: "二叉堆 SortedQueue 缺少 DecreaseKey，A* 路径松弛破坏堆不变量",
+    loc: "d3bot/lua/d3bot/azlib.lua:27-29 | sv_path.lua:142-148",
+    desc: "A* 发现更短路径降低节点 f-cost 后重新调用 Enqueue(linkedNode)，但 SortedQueue 因 self.Set[item] 已存在直接 return 而未上滤调整堆，导致出队顺序错乱、产出次优或错误路径。",
+    fix: "实现带位置索引的 Indexed Binary Min-Heap，支持 O(log N) DecreaseKey / Update。"
+  },
+  {
+    id: "BUG-12", sev: "P0", cat: "NAV",
+    title: "LiveMapNavMesh 与 DraftMapNavMesh 启动时共享同一张表",
+    loc: "d3bot/lua/d3bot/1_navmesh_sv.lua:92-99 | ulx_d3bot_module.lua:260-266",
+    desc: "首次加载时 Live 与 Draft 指向同一 table，编辑操作实时污染线上 Bot 导航；reloadmesh 后两者分离，导致 !bot setmapparam 修改 Draft 却不再生效于读取 Live 的 Supervisor。",
+    fix: "启动或进入编辑时深拷贝 Draft，显式区分实时参数热更新与网格草稿发布。"
+  },
+  {
+    id: "BUG-13", sev: "P0", cat: "NAV",
+    title: "NewNode() 使用稀疏表 #self.ItemById + 1 静默覆盖已有节点",
+    loc: "d3bot/lua/d3bot/1_navmesh.lua:178",
+    desc: "删除任意节点后 ItemById 出现空洞，Lua # 运算符可能返回已占用 ID，ForceGetNode 返回旧节点并直接覆盖其坐标和参数。",
+    fix: "在 NavMesh 上维护单调递增的 NextNodeId 计数器（反序列化时同步为 maxId + 1）。"
+  },
+  {
+    id: "BUG-14", sev: "P0", cat: "NAV",
+    title: "Valve SourceNav 寻路优先级 Bug + 空指针崩溃 + #152 全线不兼容",
+    loc: "sv_path.lua:181,205,310,334 | sv_zs_utilities.lua:658 | undead_fleshcreeper.lua:1062",
+    desc: "not (IsOpen() or IsClosed() and ...) 因 and 优先级高于 or 导致已开启节点永无法松弛；SharesLink 返回 false 时调 GetMetaData() 崩溃；#152 的 GetPathDistance 与 FindBuildPosition 直接访问 node.Pos / LinkByLinkedNode，开 SourceNav 即炸。",
+    fix: "修正括号与空值防护，并在 Phase 2 统一收敛到 INavGraph 抽象。"
+  },
+  {
+    id: "BUG-15", sev: "P0", cat: "NAV",
+    title: "navmesh 转换器永久泄漏 Think 钩子 + 异常吞掉导致功能永久锁死",
+    loc: "d3bot/lua/d3bot/sv_navmesh_generate.lua:132,141-143",
+    desc: "hook.Remove('ConverterCoroutineStep') 缺少首个参数 'Think'，钩子永久每帧空转；coroutine.resume 未检查 ok/err，报错后 StartedConversion 永远为 true。",
+    fix: "补全 hook.Remove('Think', ...) 并接入统一异步调度器的错误回收机制。"
+  },
+  {
+    id: "BUG-16", sev: "P0", cat: "SEC",
+    title: "ULX 保留槽 PlayerDisconnected 钩子被同名覆盖，破坏所有真人槽位逻辑",
+    loc: "d3bot/lua/ulx/modules/sh/ulx_d3bot_module.lua:621-627",
+    desc: "直接 hook.Add('PlayerDisconnected', 'ulxSlotsDisconnect', ...) 覆写了 ULX 原生槽位处理器，导致真人退服时 ULX 槽位不再释放。",
+    fix: "包装原钩子函数而非覆盖，或使用独立钩子名。"
+  },
+  {
+    id: "BUG-17", sev: "P0", cat: "NAV",
+    title: "!bot debugpath 在含 MaxHeight 的地图上必崩 + d3bot_smartspawn_list 调不存在函数",
+    loc: "sv_path.lua:128-129 | 2_mapnavmeshui_sv.lua:312 | sv_zs_utilities.lua:1563-1595",
+    desc: "debugpath 传入 abilities.Height=nil，与 MaxHeight 比较直接报错；d3bot_smartspawn_list 调用已改名的 CalculateSpawnToHumanDistance 及 nil 字段 NestChance。",
+    fix: "给 abilities 字段设默认值与 nil 保护，修正调试指令函数名与输出。"
+  },
+  {
+    id: "BUG-18", sev: "P0", cat: "AI",
+    title: "单向链路空指针 + NodeMetadata #表长恒为 0 + NeighbourNodeFalloff 销毁权重表",
+    loc: "sv_extend_player.lua:372,523 | node_metadata.lua:44 | sh_utilities.lua:178-192",
+    desc: "D3bot_UpdateAngsOffshoot 直接索引 LinkByLinkedNode[node].Params 在单向链下崩溃；PlayerFactorByTeam 以 TEAM 常量为键，# 恒为 0 每 5 秒被清空；NeighbourNodeFalloff 用 LIFO 栈且 startNode 为空时直接 return {} 清空累积惩罚表。",
+    fix: "补全链路判空，用 next(t)==nil 判空表，重写 BFS 版 NeighbourNodeFalloff。"
+  },
+
+  // P1 Performance & Security
+  {
+    id: "PERF-01", sev: "P1", cat: "PERF",
+    title: "SelectSmartSpawn 在 Think 内单帧执行 O(S×H) 次同步 A*（严重拖死主线程）",
+    loc: "d3bot/lua/d3bot/sv_zs_utilities.lua:1223-1510 | handle.lua:105",
+    desc: "每次僵尸重生都遍历全部出生点/巢穴/毒气 × 全部活人跑完整同步 A*，若选中点被阻挡还会重跑第二遍！20 个出生点×16 人=单帧 320~640 次 A*，波次开场直接卡顿数百毫秒。",
+    fix: "改用 Director 维护的反向多源 Dijkstra 距离场（每 2 秒分帧更新一次），重生选点变为 O(S) 纯查表！"
+  },
+  {
+    id: "PERF-02", sev: "P1", cat: "PERF",
+    title: "FindBuildPosition 协程内零 yield：单帧执行百次 A* + 数百次 ents.GetAll()",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/handlers/undead_fleshcreeper.lua:827-1266",
+    desc: "收集最多 50×H 个候选节点，对每个节点重复调 IsHiddenFromHumans（2次!）、IsNearBarricade(ents.GetAll())、IsNearGas(11次 FindByClass)、ScorePosition(O(H)次 A*)，全在单帧内阻塞跑完。",
+    fix: "接入事件驱动实体缓存 + 距离场查表 + 按时间预算分帧 yield 评分。"
+  },
+  {
+    id: "PERF-03", sev: "P1", cat: "PERF",
+    title: "波次最后 10 秒全体僵尸同帧触发 FindSafeHidingSpot（最高 90 次 ents.GetAll() + 千次射线/Bot）",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/handlers/undead_fallback.lua:42-332,972-1027",
+    desc: "所有非 Boss 僵尸在倒计时 10 秒同时进入伏击搜索，每个 Bot 最多执行 90 次全服实体扫描与上千条 TraceLine。",
+    fix: "由 Director 错峰分帧分配伏击点，结合空间索引与预缓存防线位置。"
+  },
+  {
+    id: "PERF-04", sev: "P1", cat: "PERF",
+    title: "GetNearestNodeOrNil 全量 O(N) 扫描 + C-userdata Unpack() 破坏 LuaJIT 编译",
+    loc: "d3bot/lua/d3bot/1_navmesh.lua:334-391",
+    desc: "高频核心函数无空间索引，且内循环调用 Vector:Unpack() 跨越 C 边界，阻碍 LuaJIT JIT 轨迹编译。",
+    fix: "引入 256u 空间哈希网格并缓存纯数字字段 PosX/PosY/PosZ。"
+  },
+  {
+    id: "PERF-05", sev: "P1", cat: "PERF",
+    title: "SourceNav 转换器 O(N×E) 复杂度（可优化为 O(N+E)）",
+    loc: "d3bot/lua/d3bot/sv_navmesh_generate.lua:105-113",
+    desc: "遍历相邻区域时对每条边调 GetNearestNodeOrNil，大型地图退化为 O(N²) 且多层立体地图容易错连上下层节点。",
+    fix: "建点阶段维护 nodeByArea[area] = node 哈希映射，连边 O(1) 查表。"
+  },
+  {
+    id: "PERF-06", sev: "P1", cat: "PERF",
+    title: "A* 路径重构 O(L²) + 热路径 azlib.From 闭包/表 GC 抖动 + 每射线复制 player.GetAll()",
+    loc: "sv_path.lua:101,173,246,302 | sv_extend_player.lua:103 | sh_utilities.lua:101",
+    desc: "table.insert(path,1,node) 每次 O(L) 移位；BotSeeTr.filter = player.GetAll() 既污染共享表又频繁分配；RemoveObsDeadTgts 每次新建 From 包装器与闭包。",
+    fix: "路径尾插+原地反转；热路径改纯 ipairs 循环；缓存每 Tick 玩家列表。"
+  },
+  {
+    id: "PERF-07", sev: "P1", cat: "PERF",
+    title: "网格编辑器每次点击全量序列化+LZMA压缩+全员广播；客户端帧率暴跌",
+    loc: "2_mapnavmeshui_sv.lua | 1_navmesh_cl.lua:9 | 2_mapnavmeshui_cl.lua:135-520",
+    desc: "每次点击阻塞主线程压缩全图，客户端用 O(N²) 字符串拼接；客户端 Think 每帧跑无缓存 ShouldDraw 射线，HUDPaint 对每个可见元素跑 5 级 azlib.From 管线。",
+    fix: "增量 Delta 同步 + table.concat；客户端缓存可见集并去掉 HUDPaint 中临时表与闭包分配。"
+  },
+  {
+    id: "SEC-01", sev: "P1", cat: "SEC",
+    title: "高危安全：Admin 的 Remove/ConfirmRemove 可删除 worldspawn、玩家或地图关键实体",
+    loc: "d3bot/lua/ulx/modules/sh/ulx_d3bot_module.lua:555-561",
+    desc: "无 IsValid、IsWorld、IsPlayer、CreatedByMap 校验，普通 admin 即可删世界导致崩服或破坏回合；先调 ConfirmRemove 直接 nil 报错。",
+    fix: "严格限制仅允许删除非世界/非玩家/白名单或 ExtraProp 实体，并提权或校验。"
+  },
+  {
+    id: "SEC-02", sev: "P1", cat: "SEC",
+    title: "高危安全：SpawnProp 接受任意模型路径 + ExtraProps 分隔符注入风险",
+    loc: "ulx_d3bot_module.lua:543-551 | 1_extraprop_sv.lua:36-40",
+    desc: "直接 SetModel(任意字符串) 无 util.IsValidModel 校验、无数量限制，每次触发 SetupProps()；模型含 ; 或 , 会破坏 extraprops/<map>.txt。",
+    fix: "校验 util.IsValidModel + 模型白名单/上限 + 持久化改为 JSON 格式。"
+  },
+  {
+    id: "SEC-03", sev: "P1", cat: "SEC",
+    title: "中危安全：!human 自救冷却按 Player 实体键存储，重连即可无限绕过冷却",
+    loc: "d3bot/lua/ulx/modules/sh/ulx_d3bot_module.lua:33-98",
+    desc: "nextByPl[pl] / tierByPl[pl] 随断线失效，玩家重连立即重置冷却与递增值，且残留无效 Player 键泄漏内存。",
+    fix: "改为按 pl:SteamID64() 存储，并在回合重启时统一重置。"
+  },
+  {
+    id: "SEC-04", sev: "P1", cat: "SEC",
+    title: "18 个 ULX 指令从服务端控制台执行时必崩 + 缺少命令命名空间前缀",
+    loc: "d3bot/lua/ulx/modules/sh/ulx_d3bot_module.lua:192-310,543-588",
+    desc: "未检查 IsValid(caller) 直接调用 caller:ChatPrint/GetPos/GetEyeTrace；管理指令直接注册裸名 'remove'/'spawnprop' 易与引擎或其他插件冲突。",
+    fix: "统一封装安全反馈函数（支持 RCON 控制台）并规范命令前缀。"
+  },
+  {
+    id: "SEC-05", sev: "P1", cat: "SEC",
+    title: "编辑器无 PlayerDisconnected 清理，导致 10Hz 持续报错与订阅表泄漏",
+    loc: "d3bot/lua/d3bot/2_mapnavmeshui_sv.lua:16,213-216,308-314",
+    desc: "编辑者或被追踪目标断线后，ShowMapNavMeshPath 0.1 秒定时器无 IsValid 检查，每秒报错 10 次直至换图。",
+    fix: "添加 PlayerDisconnected 清理钩子，定时器内判空自毁。"
+  },
+  {
+    id: "SEC-06", sev: "P1", cat: "SEC",
+    title: "空导航网格上传导致客户端崩溃 + SendLua 竞态与 255 字节截断",
+    loc: "1_navmesh_cl.lua:12 | 2_mapnavmeshui_sv.lua:227,244,300",
+    desc: "空网格 util.Decompress('') 返回 nil 导致 DeserializeNavMesh 崩溃；SendLua 先于分块到达时客户端每帧报错；长路径超过 255 字节被 Source 引擎截断。",
+    fix: "全部改用结构化 net 消息，客户端在收到完整快照后再启用渲染。"
+  },
+
+  // P2 Medium / Maintainability / Ecosystem
+  {
+    id: "P2-01", sev: "P2", cat: "AI",
+    title: "Supervisor 排序覆写 + 满人踢出循环死代码 + BotMod 节点触发残留",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/supervisor.lua:72-77,129-137,153-168",
+    desc: "先按 Boss 排序紧接着又按 Frags 覆盖；player.GetCount()>allowedTotal 时遍历 desiredCountByTeam 却判断 not desiredCountByTeam[team]（永假死代码）；NodeZombiesCountAddition 离开节点永不归零。",
+    fix: "合并单次复合排序；改为遍历 botsByTeam；每周期重算 NodeZombiesCountAddition。"
+  },
+  {
+    id: "P2-02", sev: "P2", cat: "AI",
+    title: "Walk 与 WalkAttackAuto 200 行大段复制粘贴，遗漏 nextMaxHeightParam 赋值",
+    loc: "d3bot/lua/d3bot/sv_zs_bot_handler/basics.lua:128-625",
+    desc: "WalkAttackAuto 第 471 行声明了 local nextMaxHeightParam 却忘记赋值，导致 526 行低矮通道自动下蹲检查永远失效；同时 survivor_fallback.lua:244-252 重复执行了两遍敌人惩罚循环。",
+    fix: "抽取统一 Locomotion 管线消除重复代码。"
+  },
+  {
+    id: "P2-03", sev: "P2", cat: "ZS_SYNC",
+    title: "NodeDamageEnts 实体名拼错（prop_resupply vs prop_resupplybox）且缺失新部署物",
+    loc: "d3bot/lua/d3bot/sv_config.lua:10",
+    desc: "ZS 补给箱实体名为 prop_resupplybox，且缺少 prop_zapper*、prop_repairfield、prop_medicfield、prop_remantler、prop_ffemitter。",
+    fix: "统一按 ZS 实际部署物清单配置并在适配器层扩展。"
+  },
+  {
+    id: "P2-04", sev: "P2", cat: "ZS_SYNC",
+    title: "LuaJIT 语法违规（continue）+ azlib 阻止热重载 + 周边冲突插件",
+    loc: "undead_fleshcreeper.lua:687,691 | azlib.lua:251 | addons/zs_evilknight | data/d3bot/*:Zone.Identifier",
+    desc: "ZS SPEC 禁止 GLua continue；azlib 重复加载直接 error() 破坏 autorefresh；zs_evilknight 与 ZS/extrazombie 存在同名文件覆盖冲突；导航目录含大量 Zone.Identifier 文件。",
+    fix: "重构全面遵守 luajit -bl 合规，支持热重载，清理冲突文件与垃圾文件。"
+  },
+  {
+    id: "P2-05", sev: "P2", cat: "SEC",
+    title: "未完成的 VGUI 面板、僵尸死代码与编辑器小 Bug 集合",
+    loc: "cl_ui.lua | vgui/meshing_main.lua | cl_convars.lua | sh_async.lua | 1_navmesh.lua:395,586",
+    desc: "cl_ui.lua 把同一面板塞进 3 个 tab（含 'blaaaaaa'）；Self-Merge 误删节点；空行反序列化崩溃；smartdraw=1 隐藏全部链路标签；切换编辑/观战破坏武器与 FL_NOTARGET 状态。",
+    fix: "清理死代码，补齐 VGUI 面板，修复 Self-Merge/空行解析/渲染层与状态恢复。"
+  }
+];
+
+let state = { sev: "ALL", cat: "ALL", q: "" };
+
+function sevBadge(sev) {
+  if (sev === "P0") return '<span class="badge b-p0">P0 致命</span>';
+  if (sev === "P1") return '<span class="badge b-p1">P1 高危</span>';
+  return '<span class="badge b-p2">P2 中危</span>';
+}
+function catBadge(cat) {
+  const map = {
+    ZS_SYNC: ['ZS 跨插件', 'b-sec'],
+    AI: ['AI / 爬行者', 'b-p2'],
+    NAV: ['导航 / 寻路', 'b-p2'],
+    PERF: ['性能瓶颈', 'b-p1'],
+    SEC: ['安全 / UI / ULX', 'b-sec']
+  };
+  const [label, cls] = map[cat] || [cat, 'b-p2'];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function renderIssues() {
+  const list = document.getElementById("issueList");
+  const q = state.q.trim().toLowerCase();
+  const filtered = ISSUES.filter(it => {
+    if (state.sev !== "ALL" && it.sev !== state.sev) return false;
+    if (state.cat !== "ALL" && it.cat !== state.cat) return false;
+    if (q) {
+      const hay = (it.id + " " + it.title + " " + it.loc + " " + it.desc + " " + it.fix).toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  document.getElementById("issueCounter").textContent = `当前匹配 ${filtered.length} / ${ISSUES.length} 项`;
+  document.getElementById("nav-issue-count").textContent = ISSUES.length;
+
+  if (!filtered.length) {
+    list.innerHTML = '<div class="card" style="text-align:center;color:var(--text-muted);">没有匹配的问题条目，请调整筛选条件。</div>';
+    return;
+  }
+  list.innerHTML = filtered.map(it => `
+    <div class="issue-item">
+      <div class="issue-top">
+        ${sevBadge(it.sev)}
+        ${catBadge(it.cat)}
+        <span class="issue-title">${it.id} · ${it.title}</span>
+        <span class="issue-loc"><code>${it.loc}</code></span>
+      </div>
+      <div class="issue-body">${it.desc}</div>
+      <div class="issue-fix"><strong>改进方案：</strong>${it.fix}</div>
+    </div>
+  `).join("");
+}
+
+document.querySelectorAll(".filter-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const t = btn.dataset.filterType;
+    state[t] = btn.dataset.val;
+    document.querySelectorAll(`.filter-btn[data-filter-type="${t}"]`).forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderIssues();
+  });
+});
+
+document.getElementById("issueSearch").addEventListener("input", e => {
+  state.q = e.target.value;
+  renderIssues();
+});
+
+// Tabs
+document.querySelectorAll("#fusionTabs .tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    const id = btn.dataset.tab;
+    document.querySelectorAll("#fusionTabs .tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    document.getElementById("tab-" + id).classList.add("active");
+  });
+});
+
+// Theme toggle
+const themeBtn = document.getElementById("themeToggle");
+themeBtn.addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  document.documentElement.setAttribute("data-theme", cur === "light" ? "dark" : "light");
+});
+
+renderIssues();
+</script>
+</body>
+</html>

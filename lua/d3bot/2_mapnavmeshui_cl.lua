@@ -1,11 +1,20 @@
+-- 统一缩放：以 1080p 为基准，随分辨率等比变化。
+local function UI(n)
+	local scale = BetterScreenScale and BetterScreenScale() or (ScrH() / 1080)
+	return n * scale
+end
+
 
 return function(lib)
 	local from = lib.From
 
 	local isEnabled = false
-	local hooksId = tostring({})
+	local hooksId = "D3bot_NavMeshUI"
 	
 	local cursoredItemOrNil
+	local nextCursorCheck = 0
+	local hudTextCacheMesh, hudTextCache, hudTextCursoredCache
+	local hudTextCacheNextRefresh = 0
 	
 	local isPathPieceById = {}
 	function lib.SetShownMapNavMeshPath(ids)
@@ -37,6 +46,54 @@ return function(lib)
 	function lib.InvalidateMapNavMeshViewBlockedCache()
 		blockedNodeById = {}
 		blockedNodeUpdateQueue = {}
+		hudTextCache = {}
+		hudTextCursoredCache = {}
+	end
+
+	-- Reuses cached nodeVisualProperties instead of firing uncached ShouldDraw traces every frame.
+	local function getClientCursoredItemOrNil(mesh, pl)
+		if not IsValid(pl) or not mesh or not mesh.ItemById then return nil end
+		local smartDraw = D3bot.Convar_Navmeshing_SmartDraw:GetBool()
+		local maxDrawingDistanceSqr = math.max(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 0) ^ 2
+		local relAngMin = 5
+		local bestItem
+		local eyePos, eyeAngs = pl:EyePos(), pl:EyeAngles()
+		for id, item in pairs(mesh.ItemById) do
+			local focusPos = item:GetFocusPos()
+			local inViewRange = (maxDrawingDistanceSqr <= 0) or (focusPos:DistToSqr(eyePos) <= maxDrawingDistanceSqr)
+			if inViewRange then
+				local angs = (focusPos - eyePos):Angle()
+				local relP = math.AngleDifference(eyeAngs.p, angs.p)
+				local relY = math.AngleDifference(eyeAngs.y, angs.y)
+				local relAng = math.sqrt(relP * relP + relY * relY)
+				if relAng < relAngMin then
+					local visible = true
+					if smartDraw then
+						if item.Type == "link" and item.Nodes then
+							local idA, idB = item.Nodes[1].Id, item.Nodes[2].Id
+							local vpA, vpB = nodeVisualProperties[idA], nodeVisualProperties[idB]
+							if vpA ~= nil and vpB ~= nil then
+								visible = not vpA.ShouldHide and not vpB.ShouldHide
+							else
+								visible = item:ShouldDraw(eyePos)
+							end
+						else
+							local vp = nodeVisualProperties[id]
+							if vp ~= nil then
+								visible = not vp.ShouldHide
+							else
+								visible = item:ShouldDraw(eyePos)
+							end
+						end
+					end
+					if visible then
+						bestItem = item
+						relAngMin = relAng
+					end
+				end
+			end
+		end
+		return bestItem
 	end
 
 	local function getPathfindingWave()
@@ -126,14 +183,21 @@ return function(lib)
 			nodeVisualProperties = {}
 			lib.InvalidateMapNavMeshViewBlockedCache()
 			hook.Add("Think", hooksId, function()
-				cursoredItemOrNil = lib.MapNavMesh:GetCursoredItemOrNil(LocalPlayer())
+				local mesh = lib.MapNavMesh
+				if not mesh or not mesh.NodeById then cursoredItemOrNil = nil return end
+				-- Throttled: the cursor lookup traces, no need to do it every frame.
+				local now = CurTime()
+				if now >= nextCursorCheck or now < nextCursorCheck - 1 then
+					nextCursorCheck = now + 0.05
+					cursoredItemOrNil = getClientCursoredItemOrNil(mesh, LocalPlayer())
+				end
 				updateBlockedNodeCache(20)
 				
 				local smartDraw = D3bot.Convar_Navmeshing_SmartDraw:GetBool()
 				if smartDraw then
 					-- Add nodes to visual property queue
 					if #nodeVisualPropertiesQueue == 0 then
-						for id, node in pairs(lib.MapNavMesh.NodeById) do
+						for id, node in pairs(mesh.NodeById) do
 							table.insert(nodeVisualPropertiesQueue, {Id = id})
 						end
 					end
@@ -143,7 +207,7 @@ return function(lib)
 						local queueElement = table.remove(nodeVisualPropertiesQueue)
 						if not queueElement then break end
 						local id = queueElement.Id
-						local node = lib.MapNavMesh.NodeById[id]
+						local node = mesh.NodeById[id]
 						if node then
 							local visualProperty = {}
 							if node:IsViewBlocked(eyePos) then
@@ -163,6 +227,7 @@ return function(lib)
 				
 			end)
 			hook.Add("PostDrawOpaqueRenderables", hooksId, function(bDrawingDepth, bDrawingSkybox)
+				if not lib.MapNavMesh or not lib.MapNavMesh.NodeById then return end
 				if forceDrawInSkyboxCounter > 1 then
 					forceDrawInSkybox = true
 					print("D3bot: Force drawing of navmesh in skybox, it won't draw correctly otherwise.")
@@ -174,7 +239,7 @@ return function(lib)
 				forceDrawInSkyboxCounter = 0
 				local smartDraw = D3bot.Convar_Navmeshing_SmartDraw:GetBool()
 				local previewDraw = D3bot.Convar_Navmeshing_PreviewTool:GetBool()
-				local maxDrawingDistanceSqr = math.pow(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 2)
+				local maxDrawingDistanceSqr = math.max(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 0) ^ 2
 				local eyePos = EyePos()
 				render.SetColorMaterial()
 				if not smartDraw then
@@ -277,7 +342,7 @@ return function(lib)
 						elseif editmodeid == 2 then -- Link Node
 							for nodeid, _ in pairs(isHighlightedById) do
 								if lib.MapNavMesh.NodeById[nodeid] then
-									if cursoredItemOrNil then
+									if cursoredItemOrNil and cursoredItemOrNil.Type == "node" and cursoredItemOrNil.Pos then
 										pos = cursoredItemOrNil.Pos
 									else
 										pos = hitPos
@@ -290,9 +355,7 @@ return function(lib)
 							for nodeid, _ in pairs(isHighlightedById) do
 								local node = lib.MapNavMesh.NodeById[nodeid]
 								if node and node.HasArea then
-									if not (smartDraw and isNodeIdHighlightedOrSelected(nodeid)) then
-										cam.IgnoreZ(true)
-									end
+									cam.IgnoreZ(true)
 
 									local z = node.Pos.z + 0.4
 									local params = node.Params
@@ -402,9 +465,7 @@ return function(lib)
 										end
 									end
 
-									if not (smartDraw and isNodeIdHighlightedOrSelected(nodeid)) then
-										cam.IgnoreZ(false)
-									end
+									cam.IgnoreZ(not smartDraw) -- Restore the state we had before the preview.
 								end
 							end
 						elseif editmodeid == 6 then -- Copy Node
@@ -454,7 +515,7 @@ return function(lib)
 					cam.IgnoreZ(false)
 				end
 
-				local maxDrawingDistanceSqr = math.pow(math.min(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 500), 2)
+				local maxDrawingDistanceSqr = math.max(math.min(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 500), 0) ^ 2
 				if maxDrawingDistanceSqr <= 0 then maxDrawingDistanceSqr = 500*500 end
 				for id, node in pairs(lib.MapNavMesh.NodeById) do
 					if node.Pos:DistToSqr(eyePos) <= maxDrawingDistanceSqr and (not smartDraw or isNodeIdVisible(id)) then
@@ -489,20 +550,47 @@ return function(lib)
 				end
 			end)
 			hook.Add("HUDPaint", hooksId, function()
+				local mesh = lib.MapNavMesh
+				if not mesh or not mesh.ItemById then return end
+				local now = CurTime()
+				if hudTextCacheMesh ~= mesh or now >= hudTextCacheNextRefresh or now < hudTextCacheNextRefresh - 5 then
+					hudTextCacheMesh = mesh
+					hudTextCache = {}
+					hudTextCursoredCache = {}
+					hudTextCacheNextRefresh = now + 0.25
+				end
 				local smartDraw = D3bot.Convar_Navmeshing_SmartDraw:GetBool()
-				local maxDrawingDistanceSqr = math.pow(math.min(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 500), 2)
+				local maxDrawingDistanceSqr = math.max(math.min(D3bot.Convar_Navmeshing_DrawDistance:GetInt(), 500), 0) ^ 2
 				if maxDrawingDistanceSqr <= 0 then maxDrawingDistanceSqr = 500*500 end
 				surface.SetFont("Default")
 				local eyePos = EyePos()
-				for id, item in pairs(lib.MapNavMesh.ItemById) do
+				for id, item in pairs(mesh.ItemById) do
 					local isCursored = item == cursoredItemOrNil
 					local itemPos = item:GetFocusPos()
 					if isCursored or itemPos:DistToSqr(eyePos) <= maxDrawingDistanceSqr then
 						local pos = itemPos:ToScreen()
-						if pos.visible and (not smartDraw or isNodeIdVisible(id)) then
-							local paramsQuery = from(item.Params)
-							if not isCursored then paramsQuery:Where(function(name) return not isHiddenParamByParamName[name] end) end
-							local txt = item.Id .. ":\n" .. paramsQuery:Sel(function(name, v) return nil, name .. " = " .. v end):Sort():Join("\n").R
+						local visible = true
+						if smartDraw and not isCursored then
+							if item.Type == "link" and item.Nodes then
+								visible = isNodeIdVisible(item.Nodes[1].Id) and isNodeIdVisible(item.Nodes[2].Id)
+							else
+								visible = isNodeIdVisible(id)
+							end
+						end
+						if pos.visible and visible then
+							local cache = isCursored and hudTextCursoredCache or hudTextCache
+							local txt = cache[item]
+							if not txt then
+								local names = {}
+								for name in pairs(item.Params) do
+									if isCursored or not isHiddenParamByParamName[name] then names[#names + 1] = name end
+								end
+								table.sort(names)
+								local lines = { tostring(item.Id) .. ":" }
+								for k, name in ipairs(names) do lines[#lines + 1] = name .. " = " .. tostring(item.Params[name]) end
+								txt = table.concat(lines, "\n")
+								cache[item] = txt
+							end
 							if item.Type == "node" and blockedNodeById[item.Id] then
 								txt = txt .. "\n[BLOCKED]"
 							end
@@ -520,7 +608,7 @@ return function(lib)
 
 				local editmodeid = lib.MapNavMeshEditMode
 				for i, mod in ipairs(editModes) do
-					draw.SimpleText(string.format("[%s] %s", i, mod.Name), "HudDefault", 100, ScrH()/2+(i*20), editmodeid == i and lib.Color.Red or lib.Color.White)
+					draw.SimpleText(string.format("[%s] %s", i, mod.Name), "HudDefault", UI(100), ScrH()/2+(i*UI(20)), editmodeid == i and lib.Color.Red or lib.Color.White)
 				end
 			end)
 		else

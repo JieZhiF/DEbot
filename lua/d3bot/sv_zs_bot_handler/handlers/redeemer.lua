@@ -1,46 +1,49 @@
+-- ============================================================================
+-- redeemer.lua — DEbot v2 Redeemer Team Handler
+-- Delegates cleanly to Survivor_Fallback. Pure Lua 5.1 / LuaJIT compliant.
+-- ============================================================================
+
 D3bot.Handlers.Redeemer = D3bot.Handlers.Redeemer or {}
 local HANDLER = D3bot.Handlers.Redeemer
 
 HANDLER.Fallback = true
-function HANDLER.SelectorFunction(zombieClassName, team)
-	if not TEAM_REDEEMER then return end
-	return team == TEAM_REDEEMER
+
+function HANDLER.SelectorFunction(zombieClassName, teamId)
+	if not TEAM_REDEEMER then return false end
+	return teamId == TEAM_REDEEMER
 end
 
----Updates the bot move data every frame.
----@param bot GPlayer|table
----@param cmd GCUserCmd
+local function getSurvivor()
+	return D3bot.Handlers.Survivor_Fallback
+end
+
 function HANDLER.UpdateBotCmdFunction(bot, cmd)
-	return D3bot.Handlers.Survivor_Fallback.UpdateBotCmdFunction(bot, cmd)
+	local s = getSurvivor()
+	if s then return s.UpdateBotCmdFunction(bot, cmd) end
 end
 
----Called every frame.
----@param bot GPlayer
 function HANDLER.ThinkFunction(bot)
-	return D3bot.Handlers.Survivor_Fallback.ThinkFunction(bot)
+	local s = getSurvivor()
+	if s then return s.ThinkFunction(bot) end
 end
 
----Called when the bot takes damage.
----@param bot GPlayer
----@param dmg GCTakeDamageInfo
 function HANDLER.OnTakeDamageFunction(bot, dmg)
-	return D3bot.Handlers.Survivor_Fallback.OnTakeDamageFunction(bot, dmg)
+	local s = getSurvivor()
+	if s then return s.OnTakeDamageFunction(bot, dmg) end
 end
 
----Called when the bot damages something.
----@param bot GPlayer -- The bot that caused the damage.
----@param ent GEntity -- The entity that took damage.
----@param dmg GCTakeDamageInfo -- Information about the damage.
 function HANDLER.OnDoDamageFunction(bot, ent, dmg)
-	D3bot.Handlers.Survivor_Fallback.OnDoDamageFunction(bot, ent, dmg)
+	local s = getSurvivor()
+	if s then return s.OnDoDamageFunction(bot, ent, dmg) end
 end
 
----Called when the bot dies.
----@param bot GPlayer
 function HANDLER.OnDeathFunction(bot)
-	return D3bot.Handlers.Survivor_Fallback.OnDeathFunction(bot)
+	local s = getSurvivor()
+	if s then return s.OnDeathFunction(bot) end
 end
 
------------------------------------
--- Custom functions and settings --
------------------------------------
+function HANDLER.CanBeTgt(bot, target)
+	local s = getSurvivor()
+	if s and s.IsEnemy then return s.IsEnemy(bot, target) end
+	return false
+end
