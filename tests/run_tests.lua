@@ -1,6 +1,6 @@
 -- ============================================================================
 -- tests/run_tests.lua — Pure-LuaJIT Unit, Integration & Hygiene Test Suite
--- for DEbot v2 (Garry's Mod Zombie Survival Bot Addon / Embedded Module)
+-- for DEbot (Garry's Mod Zombie Survival Bot Addon / Embedded Module)
 --
 -- Usage:
 --   1. Against merged repo:
@@ -811,10 +811,10 @@ file = {
 }
 
 -- ============================================================================
--- 2. Boot DEbot v2 via sh_boot.lua
+-- 2. Boot DEbot via sh_boot.lua
 -- ============================================================================
 
-print("=== Booting DEbot v2 in Pure-LuaJIT Test Harness ===")
+print("=== Booting DEbot in Pure-LuaJIT Test Harness ===")
 local bootFn = include("d3bot/sh_boot.lua")
 assertTrue(type(bootFn) == "function", "sh_boot.lua returns boot function")
 bootFn("standalone", "d3bot/", nil)
@@ -1242,7 +1242,8 @@ do
 	-- Verify modular traits on special classes
 	assertTrue(D3bot.ClassTraits.HasTrait("Frigid Ghoul", "ghoul_poison"), "Frigid Ghoul has ghoul_poison trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Frost Shade", "shade_throw"), "Frost Shade has shade_throw trait")
-	assertTrue(D3bot.ClassTraits.HasTrait("Death", "shade_throw"), "Death has shade_throw trait")
+	assertTrue(not D3bot.ClassTraits.HasTrait("Death", "shade_throw"), "Death does not have shade_throw trait")
+	assertTrue(D3bot.ClassTraits.HasTrait("Death", "boss_special"), "Death has boss_special trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Devourer", "devourer_grapple"), "Devourer has devourer_grapple trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Giga Gore Child", "giga_baby_throw"), "Giga Gore Child has giga_baby_throw trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Tank", "tank_rock"), "Tank has tank_rock trait")

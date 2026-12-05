@@ -1,5 +1,5 @@
 -- ============================================================================
--- lua/autorun/d3bot.lua — DEbot v2 Standalone Addon Entrypoint
+-- lua/autorun/d3bot.lua — DEbot Standalone Addon Entrypoint
 -- Pure Lua 5.1 / LuaJIT compliant.
 -- ============================================================================
 

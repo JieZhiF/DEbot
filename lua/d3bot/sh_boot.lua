@@ -1,5 +1,5 @@
 -- ============================================================================
--- sh_boot.lua — DEbot v2 Standalone Loader
+-- sh_boot.lua — DEbot Standalone Loader
 -- Pure Lua 5.1 / LuaJIT compliant (no GLua-only syntax).
 -- ============================================================================
 
