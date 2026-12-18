@@ -14,7 +14,9 @@ local mathSqrt = math.sqrt
 D3bot.FlowField = D3bot.FlowField or {}
 local FlowField = D3bot.FlowField
 
-local REFRESH_INTERVAL = 2.0
+local DEFAULT_REFRESH_INTERVAL = 1.0
+local SEED_POLL_INTERVAL = 0.35
+local MIN_SEED_CHANGE_REBUILD_INTERVAL = 0.5
 local SCHEDULER_KEY = "D3bot_FlowField_Rebuild"
 
 -- Active published snapshot (read in O(1) by Director, SmartSpawn, FleshCreeper, etc.)
@@ -29,7 +31,20 @@ local lastBuildDurationMs = 0
 local lastHumanSeedCount = 0
 local lastSigilSeedCount = 0
 local lastVisitedNodes = 0
+local lastSeedSignature = nil
+local lastSeedPollTime = -1
+local invalidateGen = 0
 local isDirty = true
+local scratchH = {}
+local scratchS = {}
+
+local function getRefreshInterval()
+	local v = tonumber(D3bot.FlowFieldInterval)
+	if not v or v <= 0 then return DEFAULT_REFRESH_INTERVAL end
+	if v < 0.3 then return 0.3 end
+	if v > 5.0 then return 5.0 end
+	return v
+end
 
 local function vecDist(posA, posB)
 	if not posA or not posB then return 0 end
@@ -85,12 +100,29 @@ local function nodeKey(node)
 	return node
 end
 
+local SEED_POS_CACHE_DIST_SQR = 16 * 16
+
+local function resolveCachedEntitySeedNode(ent, pos, liveMesh)
+	if not pos then return nil end
+	local cachedNode = ent._FFSeedNode
+	local cachedPos = ent._FFSeedPos
+	if cachedNode and ent._FFSeedMesh == liveMesh and cachedPos and vecDist(pos, cachedPos) <= 16 then
+		return cachedNode
+	end
+	local node = resolveNode(pos)
+	ent._FFSeedNode = node
+	ent._FFSeedPos = Vector and Vector(pos.x or 0, pos.y or 0, pos.z or 0) or { x = pos.x or 0, y = pos.y or 0, z = pos.z or 0 }
+	ent._FFSeedMesh = liveMesh
+	return node
+end
+
 local function collectHumanSeedNodes()
 	local seeds = {}
 	local seen = {}
 	local teamHuman = TEAM_HUMAN or 3
 	local obsNone = OBS_MODE_NONE or 0
 	local flNoTarget = FL_NOTARGET or 65536
+	local liveMesh = (D3bot.UsingSourceNav and "SourceNav") or (D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()) or true
 
 	local humans = (team and team.GetPlayers and team.GetPlayers(teamHuman)) or (player and player.GetAll and player.GetAll()) or {}
 	for _, ply in ipairs(humans) do
@@ -100,7 +132,7 @@ local function collectHumanSeedNodes()
 			and (not ply.GetObserverMode or ply:GetObserverMode() == obsNone)
 			and (not ply.IsFlagSet or not ply:IsFlagSet(flNoTarget)) then
 			local pos = ply.GetPos and ply:GetPos()
-			local node = resolveNode(pos)
+			local node = resolveCachedEntitySeedNode(ply, pos, liveMesh)
 			local key = nodeKey(node)
 			if key ~= nil and not seen[key] then
 				seen[key] = true
@@ -114,6 +146,7 @@ end
 local function collectSigilSeedNodes()
 	local seeds = {}
 	local seen = {}
+	local liveMesh = (D3bot.UsingSourceNav and "SourceNav") or (D3bot.GetLiveMapNavMesh and D3bot.GetLiveMapNavMesh()) or true
 
 	local sigils
 	if D3bot.WorldCache and D3bot.WorldCache.GetSigils then
@@ -130,7 +163,7 @@ local function collectSigilSeedNodes()
 			local healthOk = (not sigil.GetSigilHealthBase) or (sigil:GetSigilHealthBase() > 0)
 			if not corrupted and healthOk then
 				local pos = sigil.GetPos and sigil:GetPos()
-				local node = resolveNode(pos)
+				local node = resolveCachedEntitySeedNode(sigil, pos, liveMesh)
 				local key = nodeKey(node)
 				if key ~= nil and not seen[key] then
 					seen[key] = true
@@ -142,24 +175,51 @@ local function collectSigilSeedNodes()
 	return seeds
 end
 
----Checks whether a bot can traverse FROM `fromNode` TO `toNode` across `link`
+---Checks whether a standard walking bot can traverse FROM `fromNode` TO `toNode` across `link`
 ---(used when relaxing backwards from `toNode` -> `fromNode` in Reverse Dijkstra).
+---Enforces the same capability/height/wall restrictions as A* so FlowField never routes walkers into climb/pounce/high walls.
 local function canTraverseForward(fromNode, toNode, link, wave)
 	local navGraph = D3bot.NavGraph
 	if navGraph then
 		if navGraph.IsEdgeBlacklisted(fromNode, toNode) then return false end
-		if navGraph.IsNodeBlocked(fromNode, wave) then return false end
+		if navGraph.IsNodeBlocked(fromNode, wave) or navGraph.IsNodeBlocked(toNode, wave) then return false end
 	end
 
-	if istable(link) and link.Params then
-		local dir = link.Params.Direction
-		if dir == "Forward" and link.Nodes and link.Nodes[1] ~= fromNode then
+	local toParams = (istable(toNode) and toNode.Params) or (navGraph and navGraph.GetNodeParams and navGraph.GetNodeParams(toNode))
+	if toParams then
+		if toParams.Climbing == "Needed" then return false end
+		local maxH = tonumber(toParams.MaxHeight)
+		if maxH and maxH < 36 then return false end
+		local maxW = tonumber(toParams.MaxWidth)
+		if maxW and maxW < 32 then return false end
+	end
+
+	local linkParams = (istable(link) and link.Params) or (link and navGraph and navGraph.GetLinkParams and navGraph.GetLinkParams(link))
+	if linkParams then
+		if linkParams.Pouncing == "Needed" or linkParams.CrabPouncing == "Needed" or linkParams.Climbing == "Needed" then
 			return false
 		end
-		if dir == "Backward" and link.Nodes and link.Nodes[2] ~= fromNode then
+		local linkMaxW = tonumber(linkParams.MaxWidth)
+		if linkMaxW and linkMaxW < 32 then return false end
+		if istable(link) and link.Nodes then
+			local dir = linkParams.Direction
+			if dir == "Forward" and link.Nodes[1] ~= fromNode then
+				return false
+			end
+			if dir == "Backward" and link.Nodes[2] ~= fromNode then
+				return false
+			end
+		elseif linkParams.Direction == "Backward" then
 			return false
 		end
-		if D3bot.IsLinkBlacklisted and D3bot.IsLinkBlacklisted(link) then
+		if linkParams.Jumping == "Needed" then
+			local fromPos = (istable(fromNode) and fromNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(fromNode))
+			local toPos = (istable(toNode) and toNode.Pos) or (navGraph and navGraph.GetNodePos and navGraph.GetNodePos(toNode))
+			if fromPos and toPos and ((toPos.z or 0) - (fromPos.z or 0)) > 70 then
+				return false
+			end
+		end
+		if istable(link) and D3bot.IsLinkBlacklisted and D3bot.IsLinkBlacklisted(link) then
 			return false
 		end
 	end
@@ -168,9 +228,8 @@ local function canTraverseForward(fromNode, toNode, link, wave)
 end
 
 local function getStepCost(fromNode, toNode, link)
-	local edgeDist
-	if istable(link) then
-		edgeDist = link.CachedDist
+	if istable(link) and link.Type == "link" and istable(fromNode) and fromNode.Pos and istable(toNode) and toNode.Pos then
+		local edgeDist = link.CachedDist
 		if not edgeDist then
 			edgeDist = vecDist(fromNode.Pos, toNode.Pos)
 			link.CachedDist = edgeDist
@@ -180,15 +239,85 @@ local function getStepCost(fromNode, toNode, link)
 		return mathMax(edgeDist + extra, 1)
 	end
 
-	local posA = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(fromNode)
-	local posB = D3bot.NavGraph and D3bot.NavGraph.GetNodePos(toNode)
-	return mathMax(vecDist(posA, posB), 1)
+	local navGraph = D3bot.NavGraph
+	local posA = navGraph and navGraph.GetNodePos(fromNode)
+	local posB = navGraph and navGraph.GetNodePos(toNode)
+	local toParams = navGraph and navGraph.GetNodeParams and navGraph.GetNodeParams(toNode)
+	local linkParams = link and navGraph and navGraph.GetLinkParams and navGraph.GetLinkParams(link)
+	local extra = (tonumber(toParams and toParams.Cost) or 0) + (tonumber(linkParams and linkParams.Cost) or 0)
+	return mathMax(vecDist(posA, posB) + extra, 1)
+end
+
+local function extractNumericSeedId(node)
+	if not node then return nil end
+	if istable(node) then
+		return tonumber(node.Id or node.ID)
+	end
+	if node.GetID then
+		return tonumber(node:GetID())
+	end
+	return nil
+end
+
+---Computes a deterministic integer rolling hash over sorted human & sigil node IDs
+---reusing module-level scratch arrays (zero per-poll table/string allocations in game).
+local function buildSeedSignature(humanSeeds, sigilSeeds)
+	for i = #scratchH, 1, -1 do scratchH[i] = nil end
+	for i = #scratchS, 1, -1 do scratchS[i] = nil end
+
+	local allNumeric = true
+	for i = 1, #humanSeeds do
+		local id = extractNumericSeedId(humanSeeds[i])
+		if id == nil then
+			allNumeric = false
+			break
+		end
+		scratchH[i] = id
+	end
+	if allNumeric then
+		for i = 1, #sigilSeeds do
+			local id = extractNumericSeedId(sigilSeeds[i])
+			if id == nil then
+				allNumeric = false
+				break
+			end
+			scratchS[i] = id
+		end
+	end
+
+	if allNumeric then
+		if #scratchH > 1 then table.sort(scratchH) end
+		if #scratchS > 1 then table.sort(scratchS) end
+		local h = 5381 + #scratchH * 33 + #scratchS * 65599
+		for i = 1, #scratchH do
+			h = (h * 131 + scratchH[i] + 17) % 9007199254740991
+		end
+		h = (h * 257 + 97) % 9007199254740991
+		for i = 1, #scratchS do
+			h = (h * 131 + scratchS[i] + 29) % 9007199254740991
+		end
+		return h
+	end
+
+	-- Fallback for unit-test mock nodes without numeric IDs
+	local hKeys, sKeys = {}, {}
+	for i = 1, #humanSeeds do
+		local k = nodeKey(humanSeeds[i])
+		if k ~= nil then hKeys[#hKeys + 1] = tostring(k) end
+	end
+	table.sort(hKeys)
+	for i = 1, #sigilSeeds do
+		local k = nodeKey(sigilSeeds[i])
+		if k ~= nil then sKeys[#sKeys + 1] = tostring(k) end
+	end
+	table.sort(sKeys)
+	return table.concat(hKeys, ",") .. "|" .. table.concat(sKeys, ",")
 end
 
 ---Runs one multi-source reverse Dijkstra pass over the navgraph.
 ---When `allowYield` is true and running inside a coroutine with `D3bot.Scheduler`,
 ---cooperatively yields when over the frame budget.
-local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
+local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield, startGen, precomputedSig)
 	local startSys = SysTime and SysTime() or os.clock()
 	local wave = getCurrentWave()
 	local scheduler = allowYield and D3bot.Scheduler
@@ -270,6 +399,11 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 		end
 	end
 
+	local activeCurr, activeHumanDist, activeHumanRoot, activeSigilDist
+	local function onIncomingEdge(prevNode, link)
+		relaxEdge(prevNode, activeCurr, link, activeHumanDist, activeHumanRoot, activeSigilDist)
+	end
+
 	while true do
 		local currKey = queue:Dequeue()
 		if currKey == nil then break end
@@ -285,9 +419,11 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
 				end
 			elseif navGraph and navGraph.ForEachIncoming then
-				navGraph.ForEachIncoming(curr, function(prevNode, link)
-					relaxEdge(prevNode, curr, link, currHumanDist, currHumanRoot, currSigilDist)
-				end)
+				activeCurr = curr
+				activeHumanDist = currHumanDist
+				activeHumanRoot = currHumanRoot
+				activeSigilDist = currSigilDist
+				navGraph.ForEachIncoming(curr, onIncomingEdge)
 			elseif navGraph and navGraph.GetNeighbors then
 				for _, edge in ipairs(navGraph.GetNeighbors(curr)) do
 					relaxEdge(edge.node, curr, edge.link, currHumanDist, currHumanRoot, currSigilDist)
@@ -313,46 +449,77 @@ local function runReverseDijkstra(humanSeeds, sigilSeeds, allowYield)
 	lastHumanSeedCount = #humanSeeds
 	lastSigilSeedCount = #sigilSeeds
 	lastVisitedNodes = visitedCount
-	isDirty = false
+	if startGen == nil or startGen == invalidateGen then
+		lastSeedSignature = precomputedSig ~= nil and precomputedSig or buildSeedSignature(humanSeeds, sigilSeeds)
+		isDirty = false
+	end
 end
 
 ---Synchronously rebuilds the FlowField right now.
 ---@param humanSeedsOverride table|nil
 ---@param sigilSeedsOverride table|nil
-function FlowField.RebuildNow(humanSeedsOverride, sigilSeedsOverride)
+---@param precomputedSig any
+function FlowField.RebuildNow(humanSeedsOverride, sigilSeedsOverride, precomputedSig)
 	if D3bot.Scheduler and D3bot.Scheduler.Cancel then
 		D3bot.Scheduler.Cancel(SCHEDULER_KEY)
 	end
+	local gen = invalidateGen
 	local humanSeeds = humanSeedsOverride or collectHumanSeedNodes()
 	local sigilSeeds = sigilSeedsOverride or collectSigilSeedNodes()
-	runReverseDijkstra(humanSeeds, sigilSeeds, false)
+	runReverseDijkstra(humanSeeds, sigilSeeds, false, gen, precomputedSig)
 end
 
----Marks the FlowField dirty so the next check triggers a refresh.
+---Marks the FlowField dirty and cancels any in-flight stale rebuild coroutine.
 function FlowField.Invalidate()
 	isDirty = true
+	invalidateGen = invalidateGen + 1
+	lastSeedPollTime = -1
+	if D3bot.Scheduler and D3bot.Scheduler.Cancel then
+		D3bot.Scheduler.Cancel(SCHEDULER_KEY)
+	end
 end
 
 local function ensureFresh(requireImmediate)
 	local now = CurTime and CurTime() or 0
-	local needsRefresh = isDirty or lastRebuildTime < 0 or (now - lastRebuildTime) >= REFRESH_INTERVAL
+	local interval = getRefreshInterval()
+	local age = (lastRebuildTime < 0) and mathHuge or (now - lastRebuildTime)
+	local needsRefresh = isDirty or lastRebuildTime < 0
+	local cachedHSeeds, cachedSSeeds, cachedSig
+
+	if not needsRefresh then
+		local minChangeAge = interval < MIN_SEED_CHANGE_REBUILD_INTERVAL and interval or MIN_SEED_CHANGE_REBUILD_INTERVAL
+		if age >= interval * 2.5 then
+			-- Static hold: refresh lazily at 2.5x interval to pick up dynamic block/door changes
+			needsRefresh = true
+		elseif age >= minChangeAge and (lastSeedPollTime < 0 or (now - lastSeedPollTime) >= SEED_POLL_INTERVAL) then
+			lastSeedPollTime = now
+			cachedHSeeds = collectHumanSeedNodes()
+			cachedSSeeds = collectSigilSeedNodes()
+			cachedSig = buildSeedSignature(cachedHSeeds, cachedSSeeds)
+			if cachedSig ~= lastSeedSignature then
+				needsRefresh = true
+			end
+		end
+	end
 	if not needsRefresh then return end
 
 	if requireImmediate and lastRebuildTime < 0 then
-		FlowField.RebuildNow()
+		FlowField.RebuildNow(cachedHSeeds, cachedSSeeds, cachedSig)
 		return
 	end
 
 	if D3bot.Scheduler and D3bot.Scheduler.Run then
 		if not (D3bot.Scheduler.IsRunning and D3bot.Scheduler.IsRunning(SCHEDULER_KEY)) then
+			local startGen = invalidateGen
+			local hSeeds, sSeeds, sig = cachedHSeeds, cachedSSeeds, cachedSig
 			D3bot.Scheduler.Run(SCHEDULER_KEY, function()
-				local humanSeeds = collectHumanSeedNodes()
-				local sigilSeeds = collectSigilSeedNodes()
-				runReverseDijkstra(humanSeeds, sigilSeeds, true)
+				hSeeds = hSeeds or collectHumanSeedNodes()
+				sSeeds = sSeeds or collectSigilSeedNodes()
+				runReverseDijkstra(hSeeds, sSeeds, true, startGen, sig)
 			end)
 		end
 	else
-		FlowField.RebuildNow()
+		FlowField.RebuildNow(cachedHSeeds, cachedSSeeds, cachedSig)
 	end
 end
 
@@ -422,6 +589,61 @@ function FlowField.GetNextHopToHuman(posOrNode)
 	return nextHopHumanByNode[key]
 end
 
+---Returns true if at least one FlowField snapshot has been built.
+---@return boolean
+function FlowField.IsReady()
+	return lastRebuildTime >= 0
+end
+
+---Extracts a downhill node path `{ startNode, hop1, ... }` toward the nearest living human
+---from an already-built FlowField snapshot without blocking or running A*.
+---If `expectedTargetNode` is provided, only succeeds when the FlowField leads to that same target node.
+---@param startNode any
+---@param maxSteps number|nil
+---@param expectedTargetNode any|nil
+---@return table|nil
+function FlowField.ExtractPathToHuman(startNode, maxSteps, expectedTargetNode)
+	if not startNode or lastRebuildTime < 0 then return nil end
+	local startKey = nodeKey(startNode)
+	if startKey == nil then return nil end
+
+	local dist = humanDistByNode[startKey]
+	if not dist then return nil end
+
+	if expectedTargetNode ~= nil then
+		local expectedKey = nodeKey(expectedTargetNode)
+		local rootNode = nearestHumanNodeByNode[startKey]
+		local rootKey = nodeKey(rootNode)
+		if expectedKey == nil or rootKey ~= expectedKey then
+			return nil
+		end
+	end
+
+	local path = { startNode }
+	if dist == 0 then
+		return path
+	end
+
+	local limit = maxSteps or 64
+	local visited = { [startKey] = true }
+	local currKey = startKey
+	for _ = 1, limit do
+		local nextNode = nextHopHumanByNode[currKey]
+		if not nextNode then break end
+		local nextKey = nodeKey(nextNode)
+		if nextKey == nil or visited[nextKey] then break end
+		visited[nextKey] = true
+		path[#path + 1] = nextNode
+		currKey = nextKey
+		if (humanDistByNode[currKey] or mathHuge) == 0 then
+			break
+		end
+	end
+
+	if #path < 2 then return nil end
+	return path
+end
+
 ---Returns up to `maxCount` D3botNav flow arrows `{ fromId, toId }` for Live debug visualization.
 ---@param maxCount number|nil
 ---@return table
@@ -455,7 +677,7 @@ function FlowField.GetStats()
 end
 
 if timer and timer.Create then
-	timer.Create("D3bot_FlowField_Periodic", REFRESH_INTERVAL, 0, function()
+	timer.Create("D3bot_FlowField_Periodic", SEED_POLL_INTERVAL, 0, function()
 		if not D3bot.IsEnabledCached then return end
 		ensureFresh(false)
 	end)

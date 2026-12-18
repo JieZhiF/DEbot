@@ -309,13 +309,46 @@ function DIR.SelectSmartSpawn(zombieClass, isBoss, targetBehavior)
 		return a.dist < b.dist
 	end)
 
-	-- Validate headroom ONCE on top candidates (at most 5 traces total)
-	local maxChecks = math.min(#candidates, 5)
+	-- Collect up to Top-3 headroom-clear candidates within reasonable distance of the closest spawn
+	-- and weighted-random pick among them so zombie waves naturally flank from multiple angles!
+	local maxChecks = math.min(#candidates, 8)
+	local validTop = {}
+	local bestValidDist = nil
 	for i = 1, maxChecks do
 		local cand = candidates[i]
 		if cand.dist < math.huge and hasSpawnHeadroom(cand.pos, cand.entity) then
-			return cand.entity, cand.pos, cand.type, cand.dist
+			if not bestValidDist then
+				bestValidDist = cand.dist
+				validTop[1] = cand
+			elseif cand.dist <= bestValidDist * 1.45 + 350 then
+				validTop[#validTop + 1] = cand
+				if #validTop >= 3 then break end
+			end
 		end
+	end
+
+	if #validTop == 1 then
+		local c = validTop[1]
+		return c.entity, c.pos, c.type, c.dist
+	elseif #validTop > 1 then
+		local totalW = 0
+		local weights = {}
+		for i = 1, #validTop do
+			local w = 1 / (1 + math.max(0, validTop[i].dist) / 450)
+			weights[i] = w
+			totalW = totalW + w
+		end
+		local roll = math.random() * totalW
+		local acc = 0
+		for i = 1, #validTop do
+			acc = acc + weights[i]
+			if roll <= acc then
+				local c = validTop[i]
+				return c.entity, c.pos, c.type, c.dist
+			end
+		end
+		local c = validTop[1]
+		return c.entity, c.pos, c.type, c.dist
 	end
 
 	-- Final fallback: return closest candidate even if tight
@@ -587,7 +620,9 @@ function DIR.RequestAmbushSpot(bot)
 		if nav and nav.GetNearestNode then
 			local startNode = nav.GetNearestNode(botPos)
 			if startNode then
-				local visited = { [startNode] = true }
+				local keyFn = nav.GetNodeKey or function(x) return x end
+				local wave = (GAMEMODE and GAMEMODE.GetWave and GAMEMODE:GetWave()) or 0
+				local visited = { [keyFn(startNode)] = true }
 				local queue = { startNode }
 				local qHead = 1
 				while qHead <= #queue and #candidates < 24 do
@@ -598,12 +633,41 @@ function DIR.RequestAmbushSpot(bot)
 						for i = 1, #neighbors do
 							local entry = neighbors[i]
 							local n = entry and entry.node or entry
-							if n and not visited[n] then
-								visited[n] = true
-								local nPos = nav.GetNodePos(n)
-								if nPos and nPos:DistToSqr(botPos) <= 750 * 750 then
-									candidates[#candidates + 1] = nPos
-									queue[#queue + 1] = n
+							local link = entry and entry.link
+							local nKey = n and keyFn(n)
+							if n and nKey ~= nil and not visited[nKey] then
+								local passable = true
+								if nav.IsEdgeBlacklisted and nav.IsEdgeBlacklisted(cur, n) then
+									passable = false
+								elseif nav.IsNodeBlocked and nav.IsNodeBlocked(n, wave) then
+									passable = false
+								end
+								if passable then
+									local nParams = nav.GetNodeParams and nav.GetNodeParams(n)
+									if nParams and nParams.Climbing == "Needed" then
+										passable = false
+									end
+									local lParams = link and nav.GetLinkParams and nav.GetLinkParams(link)
+									if lParams then
+										if lParams.Climbing == "Needed" or lParams.Pouncing == "Needed" or lParams.CrabPouncing == "Needed" then
+											passable = false
+										elseif istable(link) and link.Nodes then
+											if (lParams.Direction == "Forward" and link.Nodes[1] ~= cur)
+												or (lParams.Direction == "Backward" and link.Nodes[2] ~= cur) then
+												passable = false
+											end
+										elseif lParams.Direction == "Backward" then
+											passable = false
+										end
+									end
+								end
+								if passable then
+									visited[nKey] = true
+									local nPos = nav.GetNodePos(n)
+									if nPos and nPos:DistToSqr(botPos) <= 750 * 750 then
+										candidates[#candidates + 1] = nPos
+										queue[#queue + 1] = n
+									end
 								end
 							end
 						end

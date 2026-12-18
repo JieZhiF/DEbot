@@ -13,6 +13,7 @@ local PROP_CLASSES = {
 	"prop_physics",
 	"prop_physics_multiplayer",
 	"prop_obj_board",
+	"prop_aegisboard",
 	"prop_deployablebarricade",
 }
 
@@ -71,6 +72,7 @@ WC._BossSpawns = {}
 WC._HumanSpawns = {}
 WC._GasSpawners = {}
 WC._Deployables = {}
+WC._DeployableSet = {}
 
 -- Dirty flags for lazy + staggered rebuild
 WC._Dirty = {
@@ -82,12 +84,15 @@ WC._Dirty = {
 	deployables = true,
 }
 
--- Per-tick player caches
+-- Per-tick player caches & barricade rebuild throttle
 WC._PlayersTick = -1
 WC._PlayersCache = {}
 WC._HumansTick = -1
 WC._HumansCache = {}
 WC._LastFullRefresh = 0
+WC._NextBarricadeRebuild = 0
+
+local BARRICADE_REBUILD_COOLDOWN = 0.25
 
 local REFRESH_INTERVAL = 5.0
 
@@ -109,7 +114,7 @@ function WC.IsBarricadeEntity(ent)
 		return true
 	end
 	local cls = ent:GetClass()
-	if cls == "prop_obj_board" or cls == "prop_deployablebarricade" or string.find(cls, "barricade", 1, true) then
+	if cls == "prop_obj_board" or cls == "prop_aegisboard" or cls == "prop_deployablebarricade" or string.find(cls, "barricade", 1, true) then
 		return true
 	end
 	return false
@@ -195,6 +200,7 @@ local function rebuildBarricades()
 	WC._BarricadeSet = barricadeSet
 	WC._UnnailedProps = unnailed
 	WC._Dirty.barricades = false
+	WC._NextBarricadeRebuild = (CurTime and CurTime() or 0) + BARRICADE_REBUILD_COOLDOWN
 end
 
 local function rebuildNests()
@@ -300,6 +306,7 @@ local function rebuildDeployables()
 		end
 	end
 	WC._Deployables = deployables
+	WC._DeployableSet = seen
 	WC._Dirty.deployables = false
 end
 
@@ -332,6 +339,7 @@ function WC.Invalidate(category)
 	for k in pairs(WC._Dirty) do
 		WC._Dirty[k] = true
 	end
+	WC._NextBarricadeRebuild = 0
 	WC._PlayersTick = -1
 	WC._HumansTick = -1
 end
@@ -339,7 +347,7 @@ end
 ---Get cached list of nailed barricade entities.
 ---@return table
 function WC.GetBarricades()
-	if WC._Dirty.barricades then
+	if WC._Dirty.barricades and (not CurTime or CurTime() >= (WC._NextBarricadeRebuild or 0)) then
 		rebuildBarricades()
 	else
 		pruneInvalid(WC._Barricades)
@@ -350,7 +358,7 @@ end
 ---Get cached list of unnailed physics props.
 ---@return table
 function WC.GetUnnailedProps()
-	if WC._Dirty.barricades then
+	if WC._Dirty.barricades and (not CurTime or CurTime() >= (WC._NextBarricadeRebuild or 0)) then
 		rebuildBarricades()
 	else
 		pruneInvalid(WC._UnnailedProps)
@@ -366,10 +374,22 @@ function WC.GetNests(builtOnly)
 		rebuildNests()
 	else
 		pruneInvalid(WC._NestsAll)
-		pruneInvalid(WC._NestsBuilt)
-		-- Ensure newly finished nests appear in built list even if no event fired
-		if builtOnly and #WC._NestsBuilt < #WC._NestsAll then
-			rebuildNests()
+		if builtOnly then
+			-- Refresh built list in-place from cached _NestsAll without calling ents.FindByClass
+			local built = WC._NestsBuilt
+			local w = 0
+			for i = 1, #WC._NestsAll do
+				local nest = WC._NestsAll[i]
+				if nest.GetNestBuilt and nest:GetNestBuilt() then
+					w = w + 1
+					built[w] = nest
+				end
+			end
+			for i = w + 1, #built do
+				built[i] = nil
+			end
+		else
+			pruneInvalid(WC._NestsBuilt)
 		end
 	end
 	return builtOnly and WC._NestsBuilt or WC._NestsAll
@@ -441,6 +461,17 @@ function WC.GetDeployables()
 		pruneInvalid(WC._Deployables)
 	end
 	return WC._Deployables
+end
+
+---O(1) check whether an entity is a cached ZS deployable.
+---@param ent any
+---@return boolean
+function WC.IsDeployable(ent)
+	if not IsValid(ent) then return false end
+	if WC._Dirty.deployables then
+		rebuildDeployables()
+	end
+	return WC._DeployableSet[ent] == true
 end
 
 ---Get per-tick cached player.GetAll() list (reused as trace filter without reallocating per trace).
@@ -646,7 +677,7 @@ if hook and hook.Add then
 		elseif cls == "prop_obj_sigil" then
 			WC._Dirty.sigils = true
 		elseif cls == "prop_nail" or cls == "prop_physics" or cls == "prop_physics_multiplayer"
-			or cls == "prop_obj_board" or cls == "prop_deployablebarricade" then
+			or cls == "prop_obj_board" or cls == "prop_aegisboard" or cls == "prop_deployablebarricade" then
 			WC._Dirty.barricades = true
 		elseif isDeployableClass(cls) then
 			WC._Dirty.deployables = true
@@ -657,18 +688,25 @@ if hook and hook.Add then
 		end
 	end
 
-	-- Fast O(1) prefix filter so projectiles, particles, weapons, and gibs never allocate a timer.
+	-- Exact O(1) whitelist filter so prop_playergib/prop_ammo/prop_weapon/env_* never allocate timer.Simple closures.
+	local TRACKED_EXACT_CLASSES = {
+		prop_creepernest = true,
+		prop_obj_sigil = true,
+		prop_nail = true,
+		prop_physics = true,
+		prop_physics_multiplayer = true,
+		prop_obj_board = true,
+		prop_aegisboard = true,
+		prop_deployablebarricade = true,
+	}
+	for _, gcls in ipairs(GAS_CLASSES) do TRACKED_EXACT_CLASSES[gcls] = true end
+	for _, scls in ipairs(ZOMBIE_SPAWN_CLASSES) do TRACKED_EXACT_CLASSES[scls] = true end
+	for _, scls in ipairs(BOSS_SPAWN_CLASSES) do TRACKED_EXACT_CLASSES[scls] = true end
+	for _, scls in ipairs(HUMAN_SPAWN_CLASSES) do TRACKED_EXACT_CLASSES[scls] = true end
+
 	local function isPossiblyTrackedClass(cls)
 		if not cls or cls == "" then return false end
-		local p4 = string.sub(cls, 1, 4)
-		if p4 == "prop" or p4 == "info" or p4 == "env_" then
-			return true
-		end
-		local p5 = string.sub(cls, 1, 5)
-		if p5 == "point" then
-			return true
-		end
-		return cls == "zombiegasses" or cls == "status_poisonzombie"
+		return TRACKED_EXACT_CLASSES[cls] == true or isDeployableClass(cls)
 	end
 
 	hook.Add("OnEntityCreated", hookPrefix .. "EntityCreated", function(ent)
