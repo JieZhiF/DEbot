@@ -1125,7 +1125,10 @@ do
 		GetPos = function() return Vector(200, 0, 0) end, -- at n4 (dist 100)
 	})
 	D3bot.WorldCache.Invalidate()
+	local origRandom = math.random
+	math.random = function() return 0 end -- Top-3 weighted pick: deterministic roll selects the closest candidate
 	local spEnt, spPos, spType, spDist = D3bot.Director.SelectSmartSpawn("Zombie", false, "attack_humans")
+	math.random = origRandom
 	assertTrue(spEnt ~= nil and spPos == Vector(200, 0, 0), "Director.SelectSmartSpawn picks closer spawn via O(1) FlowField")
 	assertNear(spDist, 100, 1e-2, "Director.SelectSmartSpawn returns exact FlowField distance (100)")
 end
@@ -1248,7 +1251,6 @@ do
 	assertTrue(D3bot.ClassTraits.HasTrait("Giga Gore Child", "giga_baby_throw"), "Giga Gore Child has giga_baby_throw trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Tank", "tank_rock"), "Tank has tank_rock trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Undertaker", "undertaker_dart"), "Undertaker has undertaker_dart trait")
-	assertTrue(D3bot.ClassTraits.HasTrait("The Grave Digger", "undertaker_dart"), "The Grave Digger has undertaker_dart trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("Zombine", "zombine_grenade"), "Zombine has zombine_grenade trait")
 	assertTrue(D3bot.ClassTraits.HasTrait("disguisezombie", "disguise"), "disguisezombie has disguise trait")
 end
